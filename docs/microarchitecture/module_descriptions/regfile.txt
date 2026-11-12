@@ -1,0 +1,24 @@
+input clk
+input rst
+input rs1 [4:0]
+input rs2 [4:0]
+input rd [4:0]
+input wr_data [4:0]
+input reg_write
+output rs1_data [31:0]
+output rs2_data [31:0]
+
+
+Stores 32 registers x0-x31, each one 32 bit longs
+
+x0 is hardwired to 0
+
+rst is sync. When rst goes high, all registers are wired to 0.
+
+the module asynchronously reads the data in the registers rs1 and rs2 into rs1_data and rs2_data
+
+the module allows writing to the rd register the data in wr_data only if reg_write is high
+
+The module does writing int he first half cycle and reads during the second half cycle (is able to bypass)
+
+

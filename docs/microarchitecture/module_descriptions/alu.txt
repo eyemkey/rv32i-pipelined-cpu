@@ -1,0 +1,30 @@
+input alu_src1 [31:0]
+input alu_src2 [31:0]
+input alu_op
+output comparison_true
+output alu_out [31:0]
+
+Does arithmetic calculations with 32 bit inputs
+
+alu_op mapping
+
+d0 - Bypass B (comparison_true = 1)
+d1 - ADD
+d2 - SUB
+d3 - AND
+d4 - OR
+d5 - XOR
+d6 - SLL
+d7 - SRL
+d8 - SRA
+d9 - LT (Less Than)
+d10 - LTU (Less Than Unsigned)
+d11 - EQ (Equal)
+d12 - NE (Not Equal)
+d13 - GE (Greater Than)
+d14 - GEU (Greater Than Unsigned)
+d15 - JALR ADD (Add, set LSB to 0, comparison_true=1)
+
+
+For comparison operators LT and LTU, alu_out should be 32'b1 if comparison is true, 32'b0 otherwise
+

@@ -1,0 +1,14 @@
+input pc [31:0]
+input clk
+input rst
+output instruction [31:0]
+
+Sync rst
+Targeting an Artix-100T FPGA on a Digilent Nexys A7 Board.
+Utilized BRAM on the FPGA
+Uses synchronous reads and writes (each one of them taking 1 clock cycle)
+
+Has a configurable Reset Address that is defaulted at 0
+Has a configurable IMEM Size defaulted at 64 KiB
+
+Loads instructions from a program.mem file located at the root

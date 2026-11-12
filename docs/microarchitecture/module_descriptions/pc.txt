@@ -1,0 +1,15 @@
+- input new_pc [31:0]
+- input clk
+- input rst
+- output pc [31:0]
+
+A register that holds the current value of PC.
+On every rising edge of the clock, receives the new value for PC.
+On sync rst, pc is set to its configurable default value, that is 0 initially.
+
+The new value is 
+- for regular branches and JAL: PC + immediate (the immediate is already a multiple of 2)
+- for JALR: (rs1 + immediaite) & 0xFFFF_FFF3  (clearing out the LSB)
+- PC + 4: otherwise
+
+The input new_pc will be determined outside of the module, selecting the proper input for PC.
