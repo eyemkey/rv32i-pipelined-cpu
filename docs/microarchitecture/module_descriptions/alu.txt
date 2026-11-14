@@ -21,8 +21,8 @@ d9 - LT (Less Than)
 d10 - LTU (Less Than Unsigned)
 d11 - EQ (Equal)
 d12 - NE (Not Equal)
-d13 - GE (Greater Than)
-d14 - GEU (Greater Than Unsigned)
+d13 - GE (Greater Than or Equal)
+d14 - GEU (Greater Than or Equal Unsigned)
 d15 - JALR ADD (Add, set LSB to 0, comparison_true=1)
 
 
