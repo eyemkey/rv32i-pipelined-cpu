@@ -9,7 +9,7 @@ On sync rst, pc is set to its configurable default value, that is 0 initially.
 
 The new value is 
 - for regular branches and JAL: PC + immediate (the immediate is already a multiple of 2)
-- for JALR: (rs1 + immediaite) & 0xFFFF_FFF3  (clearing out the LSB)
+- for JALR: (rs1 + immediaite) & 0xFFFF_FFFE  (clearing out the LSB). ALU handles the calculations, PC just needs to sample.
 - PC + 4: otherwise
 
 The input new_pc will be determined outside of the module, selecting the proper input for PC.
