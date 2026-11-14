@@ -1,6 +1,6 @@
 input alu_src1 [31:0]
 input alu_src2 [31:0]
-input alu_op
+input alu_op[3:0]
 output comparison_true
 output alu_out [31:0]
 
@@ -15,8 +15,8 @@ d3 - AND
 d4 - OR
 d5 - XOR
 d6 - SLL
-d7 - SRL
-d8 - SRA
+d7 - SRL (Shift Right Logical)    unsigned shift
+d8 - SRA (Shift Right Arithmetic) signed shift
 d9 - LT (Less Than)
 d10 - LTU (Less Than Unsigned)
 d11 - EQ (Equal)
