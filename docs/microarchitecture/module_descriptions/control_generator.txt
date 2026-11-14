@@ -1,0 +1,43 @@
+input instruction [31:0]
+output is_branch_jump
+output is_jalr
+output alu_src1_sel
+output alu_src2_sel
+output alu_op [3:0]
+output is_mem_write
+output mem_access_size [1:0]
+output is_read_unsigned
+output wb_sel [1:0]
+output reg_write
+
+Combinational, ID stage. Decodes opcode (instruction[6:0]), funct3 (instruction[14:12]) and instruction[30]
+
+Encodings
+- alu_src1_sel: 0 = rs1_data, 1 = pc
+- alu_src2_sel: 0 = rs2_data, 1 = immediate
+- wb_sel: 0 = alu_out, 1 = read_data, 2 = pc_plus_4
+- is_jalr: 0 = branch_target (pc + immediate), 1 = jalr_target (alu_out)
+- alu_op: see alu.txt
+- loads and stores: mem_access_size = funct3[1:0], is_read_unsigned = funct3[2]
+
+The PC is redirected when is_branch_jump & comparison_true, so:
+- JAL must use alu_op d0 (Bypass B) and JALR must use d15. Those are the ops that force comparison_true = 1. If JAL used ADD it would never jump
+- branches use the comparison ops d9-d14
+
+Per instruction (signals not listed are 0)
+- LUI    (0110111): alu_src2_sel=1, alu_op=d0, wb_sel=0, reg_write=1
+- AUIPC  (0010111): alu_src1_sel=1, alu_src2_sel=1, alu_op=d1, wb_sel=0, reg_write=1
+- JAL    (1101111): is_branch_jump=1, alu_op=d0, wb_sel=2, reg_write=1
+- JALR   (1100111): is_branch_jump=1, is_jalr=1, alu_src2_sel=1, alu_op=d15, wb_sel=2, reg_write=1
+- BRANCH (1100011): is_branch_jump=1, alu_op by funct3: BEQ d11, BNE d12, BLT d9, BGE d13, BLTU d10, BGEU d14
+- LOAD   (0000011): alu_src2_sel=1, alu_op=d1, mem_access_size, is_read_unsigned, wb_sel=1, reg_write=1
+- STORE  (0100011): alu_src2_sel=1, alu_op=d1, is_mem_write=1, mem_access_size
+- OP-IMM (0010011): alu_src2_sel=1, wb_sel=0, reg_write=1, alu_op by funct3: ADDI d1, SLTI d9, SLTIU d10, XORI d5, ORI d4, ANDI d3, SLLI d6, SRLI d7 / SRAI d8
+- OP     (0110011): wb_sel=0, reg_write=1, alu_op by funct3: ADD d1 / SUB d2, SLL d6, SLT d9, SLTU d10, XOR d5, SRL d7 / SRA d8, OR d4, AND d3
+
+instruction[30] picks SUB over ADD only for OP (R-type). In ADDI that bit is part of the immediate, so ADDI is always d1
+instruction[30] picks SRA over SRL for both OP and OP-IMM (SRAI vs SRLI)
+
+FENCE (0001111): NOP, all controls 0
+ECALL / EBREAK (1110011): NOP for now, since there is no trap support. Could become a halt flag for the testbench
+Any other opcode, or an invalid funct3 for the opcode: all controls 0
