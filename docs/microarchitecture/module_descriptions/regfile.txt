@@ -17,8 +17,11 @@ rst is sync. When rst goes high, all registers are wired to 0.
 
 the module asynchronously reads the data in the registers rs1 and rs2 into rs1_data and rs2_data
 
-the module allows writing to the rd register the data in wr_data only if reg_write is high
+the module allows writing to the rd register the data in wr_data only if reg_write is high (on the rising edge of clk). Writes to x0 are ignored
 
-The module does writing in the first half cycle and reads during the second half cycle (is able to bypass). Skips x0.
+The module bypasses a write that happens in the same cycle as a read. Skips x0:
+- rs1_data = wr_data if reg_write is high, rd != 0 and rd == rs1, otherwise the stored value of rs1
+- rs2_data = wr_data if reg_write is high, rd != 0 and rd == rs2, otherwise the stored value of rs2
+This is a combinational mux on the read ports, not a write on the falling edge.
 
 
