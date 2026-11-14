@@ -6,7 +6,9 @@ output instruction [31:0]
 Sync rst
 Targeting an Artix-100T FPGA on a Digilent Nexys A7 Board.
 Utilized BRAM on the FPGA
-Uses synchronous reads and writes (each one of them taking 1 clock cycle)
+Read-only (ROM): there is no write port
+Uses synchronous reads (each one taking 1 clock cycle)
+Word addressed: indexed with pc[15:2] for the default 64 KiB (16K words). pc[1:0] are ignored
 
 When rst goes high, IMEM outputs a NOP instruction (ADDI x0, x0, 0) (0x00000013)
 Has a configurable IMEM Size defaulted at 64 KiB
