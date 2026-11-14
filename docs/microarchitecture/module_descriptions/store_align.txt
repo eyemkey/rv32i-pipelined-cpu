@@ -1,0 +1,20 @@
+input rs2_data [31:0]
+input alu_out [1:0]
+input mem_access_size [1:0]
+input is_mem_write
+output store_data [31:0]
+output w_en [3:0]
+
+Combinational, EX stage. Sits in front of DMEM so SB and SH only write the right byte lanes
+All inputs are EX-stage copies (from ID/EX or straight from the ALU), because DMEM samples its inputs at the end of EX
+
+mem_access_size: 00 = byte, 01 = halfword, 10 = word (same as funct3[1:0] of the store)
+alu_out[1:0] is the byte offset inside the word, it picks the byte lane
+
+store_data repeats the stored bytes across all lanes, so the data never needs shifting. w_en alone picks the lane:
+- byte (SB):     store_data = {4{rs2_data[7:0]}},  w_en = 4'b0001 << alu_out[1:0]
+- halfword (SH): store_data = {2{rs2_data[15:0]}}, w_en = 4'b0011 << alu_out[1:0]
+- word (SW):     store_data = rs2_data,            w_en = 4'b1111
+If is_mem_write is low, w_en = 4'b0000
+
+Assumes aligned accesses (halfwords at offset 0 or 2, words at offset 0). Misaligned stores are not supported
