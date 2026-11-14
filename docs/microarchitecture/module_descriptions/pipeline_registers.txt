@@ -1,0 +1,27 @@
+All pipeline registers sample on the rising edge of clk and use a sync rst
+No hazard detection, forwarding or stalls: every register loads every cycle
+
+IF/ID
+- IMEM output register: instruction (resets to a NOP, 0x00000013, see imem.txt)
+- PC Delay: pc
+- pc_plus_4 register: pc_plus_4
+
+ID/EX
+- data: pc, rs1_data, rs2_data, immediate, rd, pc_plus_4
+- control: is_branch_jump, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write
+
+EX/MEM
+- DMEM input register (inside the BRAM): address, d_in, w_en
+- alu_out Delay: mem_alu_out
+- EX/MEM register: mem_access_size, is_read_unsigned, wb_sel, reg_write, rd, pc_plus_4
+
+MEM/WB
+- alu_out, read_data, pc_plus_4, wb_sel, reg_write, rd
+
+Reset
+On rst, every control bit that causes a side effect goes to 0:
+- ID/EX: reg_write, is_mem_write, is_branch_jump
+- EX/MEM: reg_write
+- MEM/WB: reg_write
+Without this, a reset while the core is running can cause a stray store, branch or register write
+The data fields and the other control fields don't need a reset
