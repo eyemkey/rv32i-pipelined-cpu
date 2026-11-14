@@ -28,3 +28,8 @@ d15 - JALR ADD (Add, set LSB to 0, comparison_true=1)
 
 For comparison operators LT and LTU, alu_out should be 32'b1 if comparison is true, 32'b0 otherwise
 
+comparison_true is the comparison result for d9-d14, 1 for d0 and d15, and 0 for everything else
+
+Shifts (SLL, SRL, SRA) use only alu_src2[4:0] as the shift amount. For SRAI the immediate carries 0100000 in bits [11:5], so the upper bits must be ignored
+SRA is arithmetic: $signed(alu_src1) >>> alu_src2[4:0]
+
