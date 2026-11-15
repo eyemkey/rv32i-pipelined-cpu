@@ -11,6 +11,7 @@ Uses synchronous reads (each one taking 1 clock cycle)
 Word addressed: indexed with pc[15:2] for the default 64 KiB (16K words). pc[1:0] are ignored
 
 When rst goes high, IMEM outputs a NOP instruction (ADDI x0, x0, 0) (0x00000013)
+In the core, the rst pin is driven by (rst | is_jal), so the instruction fetched behind a JAL also becomes a NOP (see pipeline_registers.txt)
 Has a configurable IMEM Size defaulted at 64 KiB
 
 Loads instructions from a program.mem file located at the root

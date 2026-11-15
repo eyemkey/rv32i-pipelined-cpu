@@ -1,5 +1,6 @@
 input instruction [31:0]
-output is_branch_jump
+output is_jal
+output is_branch_or_jalr
 output is_jalr
 output alu_src1_sel
 output alu_src2_sel
@@ -20,16 +21,23 @@ Encodings
 - alu_op: see alu.txt
 - loads and stores: mem_access_size = funct3[1:0], is_read_unsigned = funct3[2]
 
-The PC is redirected when is_branch_jump & comparison_true, so:
-- JAL must use alu_op d0 (Bypass B) and JALR must use d15. Those are the ops that force comparison_true = 1. If JAL used ADD it would never jump
+JAL is resolved in ID, branches and JALR in EX
+
+is_jal is used only in the ID stage and is not stored in ID/EX
+- it is the MSB of the PC mux select and picks jal_target_pc (see pc.txt)
+- it is ORed with rst on PC Delay, IMEM and the IF/ID register, so the instruction fetched behind the JAL becomes a NOP (see pipeline_registers.txt)
+
+The PC is redirected from EX when is_branch_or_jalr & comparison_true (is_target_taken), so:
+- JALR must use alu_op d15. It forces comparison_true = 1, so JALR always jumps
 - branches use the comparison ops d9-d14
+- JAL keeps is_branch_or_jalr = 0. It already redirected the PC from ID and must not redirect again from EX. Its alu_op is unused
 
 Per instruction (signals not listed are 0)
 - LUI    (0110111): alu_src2_sel=1, alu_op=d0, wb_sel=0, reg_write=1
 - AUIPC  (0010111): alu_src1_sel=1, alu_src2_sel=1, alu_op=d1, wb_sel=0, reg_write=1
-- JAL    (1101111): is_branch_jump=1, alu_op=d0, wb_sel=2, reg_write=1
-- JALR   (1100111): is_branch_jump=1, is_jalr=1, alu_src2_sel=1, alu_op=d15, wb_sel=2, reg_write=1
-- BRANCH (1100011): is_branch_jump=1, alu_op by funct3: BEQ d11, BNE d12, BLT d9, BGE d13, BLTU d10, BGEU d14
+- JAL    (1101111): is_jal=1, wb_sel=2, reg_write=1
+- JALR   (1100111): is_branch_or_jalr=1, is_jalr=1, alu_src2_sel=1, alu_op=d15, wb_sel=2, reg_write=1
+- BRANCH (1100011): is_branch_or_jalr=1, alu_op by funct3: BEQ d11, BNE d12, BLT d9, BGE d13, BLTU d10, BGEU d14
 - LOAD   (0000011): alu_src2_sel=1, alu_op=d1, mem_access_size, is_read_unsigned, wb_sel=1, reg_write=1
 - STORE  (0100011): alu_src2_sel=1, alu_op=d1, is_mem_write=1, mem_access_size
 - OP-IMM (0010011): alu_src2_sel=1, wb_sel=0, reg_write=1, alu_op by funct3: ADDI d1, SLTI d9, SLTIU d10, XORI d5, ORI d4, ANDI d3, SLLI d6, SRLI d7 / SRAI d8

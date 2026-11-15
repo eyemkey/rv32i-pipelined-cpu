@@ -7,9 +7,24 @@ A register that holds the current value of PC.
 On every rising edge of the clock, receives the new value for PC.
 On sync rst, pc is set to its configurable default value, that is 0 initially.
 
-The new value is 
-- for regular branches and JAL: PC + immediate (the immediate is already a multiple of 2)
-- for JALR: (rs1 + immediaite) & 0xFFFF_FFFE  (clearing out the LSB). ALU handles the calculations, PC just needs to sample.
+The new value is
+- for JAL: pc + immediate, computed in the ID stage by the JAL adder (pc from PC Delay, immediate from ImmGen). The immediate is already a multiple of 2
+- for taken branches: pc + immediate, computed in the EX stage by the branch target adder (branch_target)
+- for JALR: (rs1 + immediate) & 0xFFFF_FFFE  (clearing out the LSB). ALU handles the calculations in EX (jalr_target), PC just needs to sample.
 - PC + 4: otherwise
 
-The input new_pc will be determined outside of the module, selecting the proper input for PC.
+The input new_pc will be determined outside of the module, by the PC mux in the IF stage.
+
+PC mux
+4:1, sel = {is_jal, is_target_taken}
+- is_jal (MSB): from the Control Generator, ID stage. High when the instruction in ID is a JAL
+- is_target_taken (LSB): is_branch_or_jalr & comparison_true, EX stage
+- target_pc: branch_target or jalr_target, picked by is_jalr in EX
+
+sel   new_pc
+00    pc_plus_4
+01    target_pc
+10    jal_target_pc
+11    target_pc
+
+11 is a taken branch or JALR in EX and a JAL in ID in the same cycle. The instruction in EX is older, so it wins: the JAL in ID is on the wrong path of that branch or JALR
