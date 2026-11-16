@@ -1,6 +1,7 @@
 input pc [31:0]
 input clk
 input rst
+input en
 output instruction [31:0]
 
 Sync rst
@@ -12,6 +13,8 @@ Word addressed: indexed with pc[15:2] for the default 64 KiB (16K words). pc[1:0
 
 When rst goes high, IMEM outputs a NOP instruction (ADDI x0, x0, 0) (0x00000013)
 In the core, the rst pin is driven by (rst | is_jal | is_target_taken), so a wrong-path instruction fetched behind a JAL, a taken branch or a JALR also becomes a NOP (see pipeline_registers.txt)
+en is the BRAM enable. When en is low, the BRAM does not read and instruction keeps its value. rst has priority over en
+In the core, en is driven by (en & ~stall), so the instruction in ID stays put during a load-use stall. Holding the PC alone is not enough: the BRAM would read pc again, which is the address of the next instruction
 Has a configurable IMEM Size defaulted at 64 KiB
 
 Loads instructions from a program.mem file located at the root

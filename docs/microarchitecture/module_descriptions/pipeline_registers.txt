@@ -1,16 +1,18 @@
 All pipeline registers sample on the rising edge of clk and use a sync rst
-No forwarding or stalls: every register loads every cycle. Control hazards are handled by flushes (below), data hazards are not handled yet
+Control hazards are handled by flushes, data hazards by the Hazard Unit (forwarding decided in ID, see hazard_unit.txt) and a load-use stall (below)
+PC and the IF/ID boundary hold during a stall, every other register loads every cycle
 
 IF/ID
 - IMEM output register: instruction (resets to a NOP, 0x00000013, see imem.txt)
 - PC Delay: pc
 - pc_plus_4 register: pc_plus_4
 All three use (rst | is_jal | is_target_taken) as their sync rst, see Flushes
+All three, and PC, use (en & ~stall) as their enable, see Load-use stall. rst has priority over the enable
 
 ID/EX
 - data: pc, rs1_data, rs2_data, immediate, rd, pc_plus_4
-- control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write
-Uses (rst | is_target_taken) as its sync rst, see Flushes
+- control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb
+Uses (rst | is_target_taken | stall) as its sync rst, see Flushes and Load-use stall. It has no enable
 
 EX/MEM
 - DMEM input register (inside the BRAM): address, d_in, w_en
@@ -43,6 +45,17 @@ On the next edge:
 - the branch or JALR itself moves into EX/MEM as usual. A JALR later writes pc_plus_4 to rd
 No wrong-path instruction has reached EX yet, so none of them can store, write a register or redirect the PC
 A wrong-path JAL is flushed like any other instruction: in ID it becomes a bubble in ID/EX (and sel 11 keeps target_pc), in IF it never reaches ID
+
+Load-use stall (1 bubble)
+The Hazard Unit raises stall when the instruction in EX is a load and the instruction in ID reads its rd (see hazard_unit.txt)
+On the next edge:
+- PC, PC Delay, IMEM and the IF/ID register see (en & ~stall) = 0 and keep their values, so the same instruction stays in ID and the same one stays in IF
+- ID/EX loads a bubble instead of the instruction in ID, because stall drives its rst
+- the load moves on to EX/MEM as usual
+On the cycle after, the instruction in ID is checked again: ID/EX holds the bubble and the load is in EX/MEM, so stall is 0 and forward_wb is set
+ID/EX must not hold during a stall: the load would stay in EX, the same match would come up again and the pipeline would stall forever
+en is an external enable. With en = 1, the front end only holds on a stall
+A stall never happens in the same cycle as a flush: a stall needs a load in EX, a branch/JALR flush needs a branch or JALR in EX, and a JAL in ID never stalls because uses_rs1 = uses_rs2 = 0. So the priority between rst and the enable only matters for the global rst
 
 Reset
 On rst, every control bit that causes a side effect goes to 0:

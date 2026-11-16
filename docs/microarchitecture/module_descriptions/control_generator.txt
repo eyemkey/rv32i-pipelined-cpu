@@ -10,6 +10,9 @@ output mem_access_size [1:0]
 output is_read_unsigned
 output wb_sel [1:0]
 output reg_write
+output is_load
+output uses_rs1
+output uses_rs2
 
 Combinational, ID stage. Decodes opcode (instruction[6:0]), funct3 (instruction[14:12]) and instruction[30]
 
@@ -32,16 +35,20 @@ The PC is redirected from EX when is_branch_or_jalr & comparison_true (is_target
 - branches use the comparison ops d9-d14
 - JAL keeps is_branch_or_jalr = 0. It already redirected the PC from ID and must not redirect again from EX. Its alu_op is unused
 
+For the Hazard Unit (see hazard_unit.txt)
+- is_load is stored in ID/EX, so the Hazard Unit can see that the instruction in EX is a load
+- uses_rs1 / uses_rs2 are used only in ID and are not stored. They are 1 when the instruction actually reads rs1 / rs2, so the immediate bits sitting in the rs fields of other formats never cause a stall or a forward
+
 Per instruction (signals not listed are 0)
 - LUI    (0110111): alu_src2_sel=1, alu_op=d0, wb_sel=0, reg_write=1
 - AUIPC  (0010111): alu_src1_sel=1, alu_src2_sel=1, alu_op=d1, wb_sel=0, reg_write=1
 - JAL    (1101111): is_jal=1, wb_sel=2, reg_write=1
-- JALR   (1100111): is_branch_or_jalr=1, is_jalr=1, alu_src2_sel=1, alu_op=d15, wb_sel=2, reg_write=1
-- BRANCH (1100011): is_branch_or_jalr=1, alu_op by funct3: BEQ d11, BNE d12, BLT d9, BGE d13, BLTU d10, BGEU d14
-- LOAD   (0000011): alu_src2_sel=1, alu_op=d1, mem_access_size, is_read_unsigned, wb_sel=1, reg_write=1
-- STORE  (0100011): alu_src2_sel=1, alu_op=d1, is_mem_write=1, mem_access_size
-- OP-IMM (0010011): alu_src2_sel=1, wb_sel=0, reg_write=1, alu_op by funct3: ADDI d1, SLTI d9, SLTIU d10, XORI d5, ORI d4, ANDI d3, SLLI d6, SRLI d7 / SRAI d8
-- OP     (0110011): wb_sel=0, reg_write=1, alu_op by funct3: ADD d1 / SUB d2, SLL d6, SLT d9, SLTU d10, XOR d5, SRL d7 / SRA d8, OR d4, AND d3
+- JALR   (1100111): is_branch_or_jalr=1, is_jalr=1, alu_src2_sel=1, alu_op=d15, wb_sel=2, reg_write=1, uses_rs1=1
+- BRANCH (1100011): is_branch_or_jalr=1, uses_rs1=1, uses_rs2=1, alu_op by funct3: BEQ d11, BNE d12, BLT d9, BGE d13, BLTU d10, BGEU d14
+- LOAD   (0000011): alu_src2_sel=1, alu_op=d1, mem_access_size, is_read_unsigned, wb_sel=1, reg_write=1, is_load=1, uses_rs1=1
+- STORE  (0100011): alu_src2_sel=1, alu_op=d1, is_mem_write=1, mem_access_size, uses_rs1=1, uses_rs2=1
+- OP-IMM (0010011): alu_src2_sel=1, wb_sel=0, reg_write=1, uses_rs1=1, alu_op by funct3: ADDI d1, SLTI d9, SLTIU d10, XORI d5, ORI d4, ANDI d3, SLLI d6, SRLI d7 / SRAI d8
+- OP     (0110011): wb_sel=0, reg_write=1, uses_rs1=1, uses_rs2=1, alu_op by funct3: ADD d1 / SUB d2, SLL d6, SLT d9, SLTU d10, XOR d5, SRL d7 / SRA d8, OR d4, AND d3
 
 instruction[30] picks SUB over ADD only for OP (R-type). In ADDI that bit is part of the immediate, so ADDI is always d1
 instruction[30] picks SRA over SRL for both OP and OP-IMM (SRAI vs SRLI)

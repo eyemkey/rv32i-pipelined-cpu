@@ -1,11 +1,13 @@
 - input new_pc [31:0]
 - input clk
 - input rst
+- input en
 - output pc [31:0]
 
 A register that holds the current value of PC.
-On every rising edge of the clock, receives the new value for PC.
-On sync rst, pc is set to its configurable default value, that is 0 initially.
+On every rising edge of the clock, receives the new value for PC if en is high, and keeps its value if en is low.
+On sync rst, pc is set to its configurable default value, that is 0 initially. rst has priority over en.
+In the core, en is driven by (en & ~stall), so PC holds during a load-use stall (see pipeline_registers.txt).
 
 The new value is
 - for JAL: pc + immediate, computed in the ID stage by the JAL adder (pc from PC Delay, immediate from ImmGen). The immediate is already a multiple of 2
