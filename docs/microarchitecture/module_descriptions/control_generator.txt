@@ -25,7 +25,7 @@ JAL is resolved in ID, branches and JALR in EX
 
 is_jal is used only in the ID stage and is not stored in ID/EX
 - it is the MSB of the PC mux select and picks jal_target_pc (see pc.txt)
-- it is ORed with rst on PC Delay, IMEM and the IF/ID register, so the instruction fetched behind the JAL becomes a NOP (see pipeline_registers.txt)
+- it is ORed into the rst of PC Delay, IMEM and the IF/ID register, so the instruction fetched behind the JAL becomes a NOP (see pipeline_registers.txt)
 
 The PC is redirected from EX when is_branch_or_jalr & comparison_true (is_target_taken), so:
 - JALR must use alu_op d15. It forces comparison_true = 1, so JALR always jumps

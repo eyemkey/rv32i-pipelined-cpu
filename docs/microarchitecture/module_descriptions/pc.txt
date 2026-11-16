@@ -27,4 +27,4 @@ sel   new_pc
 10    jal_target_pc
 11    target_pc
 
-11 is a taken branch or JALR in EX and a JAL in ID in the same cycle. The instruction in EX is older, so it wins: the JAL in ID is on the wrong path of that branch or JALR
+11 is a taken branch or JALR in EX and a JAL in ID in the same cycle. The instruction in EX is older, so it wins: the JAL in ID is on the wrong path of that branch or JALR, and gets flushed (see pipeline_registers.txt)

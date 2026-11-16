@@ -1,15 +1,16 @@
 All pipeline registers sample on the rising edge of clk and use a sync rst
-No forwarding or stalls: every register loads every cycle. The only hazard handling so far is the JAL flush of IF/ID (below)
+No forwarding or stalls: every register loads every cycle. Control hazards are handled by flushes (below), data hazards are not handled yet
 
 IF/ID
 - IMEM output register: instruction (resets to a NOP, 0x00000013, see imem.txt)
 - PC Delay: pc
 - pc_plus_4 register: pc_plus_4
-All three use (rst | is_jal) as their sync rst, see JAL flush
+All three use (rst | is_jal | is_target_taken) as their sync rst, see Flushes
 
 ID/EX
 - data: pc, rs1_data, rs2_data, immediate, rd, pc_plus_4
 - control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write
+Uses (rst | is_target_taken) as its sync rst, see Flushes
 
 EX/MEM
 - DMEM input register (inside the BRAM): address, d_in, w_en
@@ -19,16 +20,29 @@ EX/MEM
 MEM/WB
 - alu_out, read_data, pc_plus_4, wb_sel, reg_write, rd
 
-JAL flush
-JAL is resolved in ID. While the JAL is in ID, PC holds the JAL's address + 4 and IMEM is fetching it, which is the wrong path
+Flushes
+Static predict-not-taken: fetch always continues at pc + 4, and when a jump or taken branch resolves, the wrong-path instructions behind it are flushed
+A flushed instruction becomes a bubble: a NOP in IF/ID, or cleared side-effect bits in ID/EX (the same bits rst clears, see Reset)
+
+JAL flush (resolved in ID, 1 bubble)
+While the JAL is in ID, PC holds the JAL's address + 4 and IMEM is fetching it, which is the wrong path
 On the next edge:
 - PC loads jal_target_pc (see pc.txt)
 - IF/ID loads a NOP instead of the wrong-path instruction, because is_jal drives the rst of PC Delay, IMEM and the IF/ID register
 - the JAL itself moves into ID/EX as usual and later writes pc_plus_4 to rd
-On the cycle after, ID holds the NOP, so is_jal is 0 and the redirect does not repeat. Cost: 1 bubble per JAL
+On the cycle after, ID holds the NOP, so is_jal is 0 and the redirect does not repeat
 is_jal is not stored in ID/EX, it is only used in ID
 
-Taken branches and JALR are still resolved in EX and nothing is flushed for them yet: the two instructions behind them (in ID and IF) still execute
+Branch and JALR flush (resolved in EX, 2 bubbles when taken, 0 when not taken)
+JALR is treated as a branch that is always taken: alu_op d15 forces comparison_true = 1
+While a taken branch or JALR is in EX, is_target_taken is high and the instructions in ID and IF are the wrong path
+On the next edge:
+- PC loads target_pc (see pc.txt)
+- ID/EX loads a bubble instead of the instruction in ID, because is_target_taken drives its rst
+- IF/ID loads a NOP instead of the instruction in IF, because is_target_taken drives the rst of PC Delay, IMEM and the IF/ID register
+- the branch or JALR itself moves into EX/MEM as usual. A JALR later writes pc_plus_4 to rd
+No wrong-path instruction has reached EX yet, so none of them can store, write a register or redirect the PC
+A wrong-path JAL is flushed like any other instruction: in ID it becomes a bubble in ID/EX (and sel 11 keeps target_pc), in IF it never reaches ID
 
 Reset
 On rst, every control bit that causes a side effect goes to 0:
