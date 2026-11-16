@@ -17,8 +17,8 @@ output uses_rs2
 Combinational, ID stage. Decodes opcode (instruction[6:0]), funct3 (instruction[14:12]) and instruction[30]
 
 Encodings
-- alu_src1_sel: 0 = rs1_data, 1 = pc
-- alu_src2_sel: 0 = rs2_data, 1 = immediate
+- alu_src1_sel: 0 = actual_rs1_data (rs1 after forwarding), 1 = pc
+- alu_src2_sel: 0 = actual_rs2_data (rs2 after forwarding), 1 = immediate
 - wb_sel: 0 = alu_out, 1 = read_data, 2 = pc_plus_4
 - is_jalr: 0 = branch_target (pc + immediate), 1 = jalr_target (alu_out)
 - alu_op: see alu.txt

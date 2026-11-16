@@ -39,7 +39,4 @@ Why each condition is needed
 - rd != 0: x0 always reads 0. j (jal x0) and ret (jalr x0) have rd = 0, and a following li (addi rd, x0, imm) must still read 0
 - uses_rs1/uses_rs2: the rs fields of LUI, AUIPC and JAL, and the rs2 field of I-type instructions, are immediate bits. A false stall on a JAL would hold the PC while is_jal is redirecting it
 
-Forwarding muxes in EX (next step, not drawn yet)
-- one per operand, in front of alu_src1_sel / alu_src2_sel, so store data and branch and JALR operands are forwarded too
-- forward_mem picks the EX/MEM value: pc_plus_4 when wb_sel = 2 (JAL, JALR), mem_alu_out otherwise. It is never a load, that case stalls
-- forward_wb picks wb_data (the output of the WB mux), so a load forwards read_data
+forward_mem and forward_wb go through ID/EX to the Forwarding Unit in EX, which does the actual selection (see forwarding_unit.txt)

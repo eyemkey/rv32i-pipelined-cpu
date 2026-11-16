@@ -1,5 +1,5 @@
 All pipeline registers sample on the rising edge of clk and use a sync rst
-Control hazards are handled by flushes, data hazards by the Hazard Unit (forwarding decided in ID, see hazard_unit.txt) and a load-use stall (below)
+Control hazards are handled by flushes, data hazards by forwarding (decided in ID by the Hazard Unit, done in EX by the Forwarding Unit, see hazard_unit.txt and forwarding_unit.txt) and a load-use stall (below)
 PC and the IF/ID boundary hold during a stall, every other register loads every cycle
 
 IF/ID
