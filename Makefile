@@ -13,11 +13,15 @@ TESTS   := $(patsubst tb_%,%,$(basename $(notdir $(TBS))))
 INCS    := $(addprefix -I,$(sort $(dir $(RTL))))
 TB_SRC  := $(wildcard tb/*/*.sv)
 
-# Programs that run on the core
-PROGRAMS := $(sort $(basename $(notdir $(wildcard tests/hazards/*.S))))
+# Programs that run on the core: ours, and the official RV32I tests.
+# Two official tests need features this core leaves out: fence_i writes its own instructions (IMEM is
+# read-only) and ma_data uses misaligned loads and stores.
+HAZARDS  := $(sort $(basename $(notdir $(wildcard tests/hazards/*.S))))
+OFFICIAL := $(filter-out fence_i ma_data,$(sort $(basename $(notdir $(wildcard tests/riscv-tests/isa/rv32ui/*.S)))))
+PROGRAMS := $(HAZARDS) $(OFFICIAL:%=rv32ui_%)
 CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
-            -Itests/common -T tests/common/link.ld
+            -T tests/common/link.ld
 
 .PHONY: lint test programs
 .SECONDARY:
@@ -39,7 +43,12 @@ $(BUILD)/%/sim: $(RTL) $(PKGS) $(TB_SRC)
 
 $(BUILD)/programs/%/program.elf: tests/hazards/%.S $(wildcard tests/common/*) scripts/elf2mem.py
 	@mkdir -p $(@D)
-	@$(CC) $(CFLAGS) $< -o $@
+	@$(CC) $(CFLAGS) -Itests/common $< -o $@
+	@python3 scripts/elf2mem.py $@ $(@D)
+
+$(BUILD)/programs/rv32ui_%/program.elf: tests/riscv-tests/isa/rv32ui/%.S $(wildcard tests/common/*) scripts/elf2mem.py
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -Itests/riscv-tests/isa/macros/scalar -Itests/common $< -o $@
 	@python3 scripts/elf2mem.py $@ $(@D)
 
 programs: $(PROGRAMS:%=$(BUILD)/programs/%/program.elf)
