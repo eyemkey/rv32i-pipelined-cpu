@@ -1,5 +1,4 @@
 input clk
-input rst
 input rs1 [4:0]
 input rs2 [4:0]
 input rd [4:0]
@@ -13,7 +12,7 @@ Stores 32 registers x0-x31, each one 32 bit longs
 
 x0 is hardwired to 0
 
-rst is sync. When rst goes high, all registers are wired to 0.
+No rst. All registers start at 0 when the FPGA is configured. A reset would stop Vivado from using LUT RAM and would cost a flip-flop per bit
 
 the module asynchronously reads the data in the registers rs1 and rs2 into rs1_data and rs2_data
 

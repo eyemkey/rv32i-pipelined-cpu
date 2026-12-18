@@ -26,7 +26,7 @@ d14 - GEU (Greater Than or Equal Unsigned)
 d15 - JALR ADD (Add, set LSB to 0, comparison_true=1)
 
 
-For comparison operators LT and LTU, alu_out should be 32'b1 if comparison is true, 32'b0 otherwise
+For comparison operators (d9-d14), alu_out should be 32'b1 if comparison is true, 32'b0 otherwise
 
 comparison_true is the comparison result for d9-d14, 1 for d0 and d15, and 0 for everything else
 

@@ -6,31 +6,43 @@ IF/ID
 - IMEM output register: instruction (resets to a NOP, 0x00000013, see imem.txt)
 - PC Delay: pc
 - pc_plus_4 register: pc_plus_4
-All three use (rst | is_jal | is_target_taken) as their sync rst, see Flushes
-All three, and PC, use (en & ~stall) as their enable, see Load-use stall. rst has priority over the enable
+- valid: 1 for every fetched instruction, see Valid
+All four use (rst | flush_ifid) as their sync rst, see Flushes
+All four, and PC, use ~stall as their enable, see Load-use stall. rst has priority over the enable
 
 ID/EX
 - data: pc, rs1_data, rs2_data, immediate, rd, pc_plus_4
 - control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb
-Uses (rst | is_target_taken | stall) as its sync rst, see Flushes and Load-use stall. It has no enable
+- valid
+Uses (rst | flush_idex) as its sync rst, see Flushes and Load-use stall. It has no enable
 
 EX/MEM
 - DMEM input register (inside the BRAM): address, d_in, w_en
 - alu_out Delay: mem_alu_out
-- EX/MEM register: mem_access_size, is_read_unsigned, wb_sel, reg_write, rd, pc_plus_4
+- EX/MEM register: mem_access_size, is_read_unsigned, wb_sel, reg_write, rd, pc_plus_4, valid
 
 MEM/WB
-- alu_out, read_data, pc_plus_4, wb_sel, reg_write, rd
+- alu_out, read_data, pc_plus_4, wb_sel, reg_write, rd, valid
+
+Valid
+valid says whether a stage holds a real instruction (1) or a bubble (0)
+- IF/ID: cleared by (rst | flush_ifid), otherwise loads 1. Holds during a stall
+- ID/EX: cleared by (rst | flush_idex), otherwise copies IF/ID
+- EX/MEM and MEM/WB: cleared by rst, otherwise copy the stage before
+An instruction retires when MEM/WB.valid is 1. A NOP in the program has valid = 1, a NOP made by a flush has valid = 0
+valid does not gate anything: bubbles are already harmless because their side-effect bits are 0. It exists for the retire trace (Spike comparison) and for performance counts
 
 Flushes
 Static predict-not-taken: fetch always continues at pc + 4, and when a jump or taken branch resolves, the wrong-path instructions behind it are flushed
+- flush_ifid = is_jal | is_target_taken
+- flush_idex = is_target_taken | stall
 A flushed instruction becomes a bubble: a NOP in IF/ID, or cleared side-effect bits in ID/EX (the same bits rst clears, see Reset)
 
 JAL flush (resolved in ID, 1 bubble)
 While the JAL is in ID, PC holds the JAL's address + 4 and IMEM is fetching it, which is the wrong path
 On the next edge:
 - PC loads jal_target_pc (see pc.txt)
-- IF/ID loads a NOP instead of the wrong-path instruction, because is_jal drives the rst of PC Delay, IMEM and the IF/ID register
+- IF/ID loads a NOP instead of the wrong-path instruction, because is_jal raises flush_ifid
 - the JAL itself moves into ID/EX as usual and later writes pc_plus_4 to rd
 On the cycle after, ID holds the NOP, so is_jal is 0 and the redirect does not repeat
 is_jal is not stored in ID/EX, it is only used in ID
@@ -40,8 +52,8 @@ JALR is treated as a branch that is always taken: alu_op d15 forces comparison_t
 While a taken branch or JALR is in EX, is_target_taken is high and the instructions in ID and IF are the wrong path
 On the next edge:
 - PC loads target_pc (see pc.txt)
-- ID/EX loads a bubble instead of the instruction in ID, because is_target_taken drives its rst
-- IF/ID loads a NOP instead of the instruction in IF, because is_target_taken drives the rst of PC Delay, IMEM and the IF/ID register
+- ID/EX loads a bubble instead of the instruction in ID, because is_target_taken raises flush_idex
+- IF/ID loads a NOP instead of the instruction in IF, because is_target_taken raises flush_ifid
 - the branch or JALR itself moves into EX/MEM as usual. A JALR later writes pc_plus_4 to rd
 No wrong-path instruction has reached EX yet, so none of them can store, write a register or redirect the PC
 A wrong-path JAL is flushed like any other instruction: in ID it becomes a bubble in ID/EX (and sel 11 keeps target_pc), in IF it never reaches ID
@@ -49,12 +61,11 @@ A wrong-path JAL is flushed like any other instruction: in ID it becomes a bubbl
 Load-use stall (1 bubble)
 The Hazard Unit raises stall when the instruction in EX is a load and the instruction in ID reads its rd (see hazard_unit.txt)
 On the next edge:
-- PC, PC Delay, IMEM and the IF/ID register see (en & ~stall) = 0 and keep their values, so the same instruction stays in ID and the same one stays in IF
-- ID/EX loads a bubble instead of the instruction in ID, because stall drives its rst
+- PC, PC Delay, IMEM and the IF/ID register see ~stall = 0 and keep their values, so the same instruction stays in ID and the same one stays in IF
+- ID/EX loads a bubble instead of the instruction in ID, because stall raises flush_idex
 - the load moves on to EX/MEM as usual
 On the cycle after, the instruction in ID is checked again: ID/EX holds the bubble and the load is in EX/MEM, so stall is 0 and forward_wb is set
 ID/EX must not hold during a stall: the load would stay in EX, the same match would come up again and the pipeline would stall forever
-en is an external enable. With en = 1, the front end only holds on a stall
 A stall never happens in the same cycle as a flush: a stall needs a load in EX, a branch/JALR flush needs a branch or JALR in EX, and a JAL in ID never stalls because uses_rs1 = uses_rs2 = 0. So the priority between rst and the enable only matters for the global rst
 
 Reset
@@ -62,5 +73,7 @@ On rst, every control bit that causes a side effect goes to 0:
 - ID/EX: reg_write, is_mem_write, is_branch_or_jalr
 - EX/MEM: reg_write
 - MEM/WB: reg_write
+valid also goes to 0 in IF/ID, ID/EX, EX/MEM and MEM/WB
 Without this, a reset while the core is running can cause a stray store, branch or register write
+A store that is already in EX still writes DMEM on the first reset edge
 The data fields and the other control fields don't need a reset

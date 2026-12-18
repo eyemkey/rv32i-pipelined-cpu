@@ -1,0 +1,51 @@
+input clk
+input rst
+
+Top level. Connects every module, the pipeline registers (see pipeline_registers.txt) and the small pieces of logic below
+The outputs for the retire trace and for the board are not decided yet, they are part of the build plan
+
+Names
+A signal that exists in more than one stage carries a stage prefix: if_, id_, ex_, mem_, wb_ (id_pc, ex_pc, ex_rd, mem_rd)
+A signal used in only one stage keeps its name: is_jal, stall, is_target_taken, target_pc
+Module ports keep the names in their own descriptions. The Hazard Unit ports idex_* connect to ex_* signals, and exmem_* to mem_* signals
+
+IF stage
+- if_pc = PC output. It feeds IMEM, PC Delay and the +4 adder
+- if_pc_plus_4 = if_pc + 4
+- PC mux: sel = {is_jal, is_target_taken}, see pc.txt
+
+ID stage
+- id_instruction = IMEM output, id_pc = PC Delay output
+- rs1 = id_instruction[19:15], rs2 = id_instruction[24:20], id_rd = id_instruction[11:7]
+- jal_target_pc = id_pc + id_immediate
+- RegFile write port: rd = wb_rd, wr_data = wb_data, reg_write = wb_reg_write
+
+EX stage
+- alu_src1 = ex_alu_src1_sel ? ex_pc : actual_rs1_data
+- alu_src2 = ex_alu_src2_sel ? ex_immediate : actual_rs2_data
+- branch_target = ex_pc + ex_immediate
+- jalr_target = ex_alu_out
+- target_pc = ex_is_jalr ? jalr_target : branch_target
+- is_target_taken = ex_is_branch_or_jalr & comparison_true
+- DMEM address = ex_alu_out, d_in and w_en come from Store Align
+
+WB stage
+- wb_data = wb_alu_out, wb_read_data or wb_pc_plus_4, picked by wb_wb_sel (0, 1, 2)
+
+Stall and flush
+- flush_ifid = is_jal | is_target_taken
+- flush_idex = is_target_taken | stall
+- PC: rst = rst, en = ~stall
+- IMEM, PC Delay, IF/ID register: rst = rst | flush_ifid, en = ~stall
+- ID/EX: rst = rst | flush_idex, no enable
+- EX/MEM, MEM/WB: rst = rst, no enable
+
+Simulation assertions (no hardware)
+Checked in EX or later, for valid instructions only. A wrong-path instruction never gets past ID, so it cannot raise a false failure
+- a halfword load or store has address[0] = 0, a word load or store has address[1:0] = 0
+- a branch, JAL or JALR that is taken has target[1:0] = 0
+- the instruction is a legal RV32I instruction
+- the pc of the instruction is inside IMEM and every load or store address is inside DMEM (see memory_map.txt)
+
+Checked every cycle
+- stall and flush_ifid are never high together

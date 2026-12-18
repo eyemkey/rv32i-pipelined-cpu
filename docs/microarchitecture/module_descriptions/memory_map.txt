@@ -1,0 +1,21 @@
+Where programs and data live. IMEM and DMEM are separate memories, 64 KiB each
+
+0x8000_0000 - 0x8000_FFFF  IMEM: .text
+0x8001_0000 - 0x8001_FFFF  DMEM: tohost, .data, .rodata, .bss, stack
+
+PC resets to 0x8000_0000. The stack starts at 0x8002_0000 and grows down
+The base is 0x8000_0000 and not 0 because Spike reserves the addresses from 0 for its debug device
+
+Address bits, the same for both memories
+- [1:0]: byte offset inside the word. DMEM leaves it to Store Align and Load Align, IMEM ignores it
+- [15:2]: word index, 16K words
+- [31:16]: not decoded, because each memory is only 64 KiB
+Nothing in hardware checks [31:16], so an address outside the map silently reaches some word inside it. Simulation assertions catch this (see core.txt). An address decoder is needed only when there is memory mapped I/O
+A load never reads IMEM, so constants (.rodata) must be in data.mem
+
+tohost
+A word at 0x8001_0000, the first word of DMEM. A program ends by storing to it, then loops forever
+- 1 = pass
+- anything else = fail. riscv-tests stores (test number << 1) | 1
+The testbench watches for this store. It is an ordinary SW, so the core has no hardware for it
+Spike finds it by the symbol name tohost in the ELF. Spike treats it as 64 bits, so the word at 0x8001_0004 is reserved and stays 0
