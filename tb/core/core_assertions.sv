@@ -1,0 +1,145 @@
+`timescale 1ns / 1ps
+`default_nettype none
+
+// Rules that must hold on every cycle of every program. See the assertions in core.txt.
+// Attached inside rv32i_core with a bind. If a rule breaks, the simulation stops right there, which
+// is much closer to the bug than a wrong result many instructions later.
+//
+// How to read them:
+//   a |-> b     whenever a is true, b is true in the same cycle
+//   a |=> b     whenever a is true, b is true one cycle later
+//   $stable(x)  x has the same value as one cycle earlier
+//   disable iff (rst)  don't check while rst is high
+module core_assertions
+    import rv32i_pkg::*;
+(
+    input wire logic clk,
+    input wire logic rst,
+
+    input wire logic [31:0] if_pc,
+    input wire logic [31:0] id_pc,
+    input wire logic [31:0] id_instruction,
+    input wire logic        id_valid,
+    input wire logic        is_jal,
+    input wire logic [31:0] jal_target_pc,
+    input wire logic        stall,
+    input wire logic        flush_ifid,
+
+    input wire logic [31:0] ex_pc,
+    input wire logic        ex_valid,
+    input wire logic        ex_reg_write,
+    input wire logic [ 4:0] ex_rd,
+    input wire logic        ex_is_branch_or_jalr,
+    input wire logic        ex_is_load,
+    input wire logic        ex_is_mem_write,
+    input wire logic [ 1:0] ex_mem_access_size,
+    input wire logic [31:0] ex_alu_out,
+    input wire logic        is_target_taken,
+    input wire logic [31:0] target_pc
+);
+
+    logic [31:0] ex_instruction;  // the core doesn't keep it, so the checker does
+    always_ff @(posedge clk) ex_instruction <= id_instruction;
+
+    function automatic logic is_legal(input logic [31:0] instruction);
+        logic [2:0] funct3;
+        logic [6:0] funct7;
+        funct3 = instruction[14:12];
+        funct7 = instruction[31:25];
+        case (instruction[6:0])
+            OPCODE_LUI, OPCODE_AUIPC, OPCODE_JAL: return 1'b1;
+            OPCODE_JALR: return funct3 == 3'b000;
+            OPCODE_BRANCH: return !(funct3 inside {3'b010, 3'b011});
+            OPCODE_LOAD: return !(funct3 inside {3'b011, 3'b110, 3'b111});
+            OPCODE_STORE: return funct3 inside {3'b000, 3'b001, 3'b010};
+            OPCODE_OP_IMM: begin
+                if (funct3 == 3'b001) return funct7 == 7'b0000000;
+                if (funct3 == 3'b101) return funct7 inside {7'b0000000, 7'b0100000};
+                return 1'b1;
+            end
+            OPCODE_OP: begin
+                if (funct3 inside {3'b000, 3'b101}) return funct7 inside {7'b0000000, 7'b0100000};
+                return funct7 == 7'b0000000;
+            end
+            OPCODE_FENCE: return funct3 == 3'b000;
+            OPCODE_SYSTEM:
+            return instruction inside {32'h0000_0073, 32'h0010_0073};  // ECALL, EBREAK
+            default: return 1'b0;
+        endcase
+    endfunction
+
+    // ---- The program only does what this core supports. Valid instructions only ----
+
+    legal_instruction :
+    assert property (@(posedge clk) disable iff (rst) ex_valid |-> is_legal(ex_instruction))
+    else $fatal(1, "illegal instruction %h at pc %h", ex_instruction, ex_pc);
+
+    pc_in_imem :
+    assert property (@(posedge clk) disable iff (rst) ex_valid |-> ex_pc[31:16] == 16'h8000)
+    else $fatal(1, "pc %h is outside IMEM", ex_pc);
+
+    address_in_dmem :
+    assert property (@(posedge clk) disable iff (rst)
+        (ex_valid && (ex_is_load || ex_is_mem_write)) |-> ex_alu_out[31:16] == 16'h8001)
+    else $fatal(1, "address %h at pc %h is outside DMEM", ex_alu_out, ex_pc);
+
+    half_aligned :
+    assert property (@(posedge clk) disable iff (rst)
+        (ex_valid && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_HALF)
+        |-> !ex_alu_out[0])
+    else $fatal(1, "misaligned halfword address %h at pc %h", ex_alu_out, ex_pc);
+
+    word_aligned :
+    assert property (@(posedge clk) disable iff (rst)
+        (ex_valid && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_WORD)
+        |-> ex_alu_out[1:0] == 2'b00)
+    else $fatal(1, "misaligned word address %h at pc %h", ex_alu_out, ex_pc);
+
+    target_aligned :
+    assert property (@(posedge clk) disable iff (rst) is_target_taken |-> target_pc[1:0] == 2'b00)
+    else $fatal(1, "misaligned target %h at pc %h", target_pc, ex_pc);
+
+    // A JAL in ID is on the right path unless the instruction in EX jumps
+    jal_target_aligned :
+    assert property (@(posedge clk) disable iff (rst)
+        (is_jal && !is_target_taken) |-> jal_target_pc[1:0] == 2'b00)
+    else $fatal(1, "misaligned JAL target %h at pc %h", jal_target_pc, id_pc);
+
+    // ---- The pipeline control does what the descriptions say. Every cycle ----
+
+    stall_never_meets_flush :
+    assert property (@(posedge clk) disable iff (rst) !(stall && flush_ifid))
+    else $fatal(1, "stall and flush_ifid are both high, pc in ID %h", id_pc);
+
+    stall_holds_if_and_id :
+    assert property (@(posedge clk) disable iff (rst) stall |=> ($stable(
+        if_pc
+    ) && $stable(
+        id_pc
+    ) && $stable(
+        id_instruction
+    ) && $stable(
+        id_valid
+    )))
+    else $fatal(1, "IF or ID moved during a stall, pc in ID %h", id_pc);
+
+    stall_sends_bubble :
+    assert property (@(posedge clk) disable iff (rst) stall |=> !ex_valid)
+    else $fatal(1, "no bubble in EX after a stall");
+
+    taken_flushes_two :
+    assert property (@(posedge clk) disable iff (rst) is_target_taken |=> (!id_valid && !ex_valid))
+    else $fatal(1, "a wrong-path instruction survived a taken branch or JALR");
+
+    jal_flushes_one :
+    assert property (@(posedge clk) disable iff (rst) is_jal |=> !id_valid)
+    else $fatal(1, "a wrong-path instruction survived a JAL");
+
+    bubble_is_harmless :
+    assert property (@(posedge clk) disable iff (rst)
+        !ex_valid |-> (!(ex_reg_write && ex_rd != 5'd0) && !ex_is_mem_write && !ex_is_branch_or_jalr))
+    else $fatal(1, "a bubble in EX could change something");
+
+endmodule
+
+`default_nettype wire
