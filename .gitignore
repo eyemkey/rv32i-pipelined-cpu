@@ -1,2 +1,5 @@
 *.pdf
 *.bkp
+build/
+obj_dir/
+*.vcd
