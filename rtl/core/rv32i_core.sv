@@ -11,7 +11,13 @@ module rv32i_core
 ) (
     input  wire logic clk,
     input  wire logic rst,
-    output logic      wb_valid  // an instruction retires in this cycle
+    output logic      wb_valid, // an instruction retires in this cycle
+
+    // I/O, see memory_map.txt. An access happens while the instruction is in MEM
+    output logic             io_write,
+    output logic      [31:0] io_address,
+    output logic      [ 7:0] io_write_data,
+    input  wire logic [31:0] io_read_data
 );
 
     // ---------------------------------------------------------------- Signals
@@ -39,7 +45,7 @@ module rv32i_core
     logic [4:0] ex_rd;
     logic ex_valid, ex_is_branch_or_jalr, ex_is_jalr, ex_alu_src1_sel, ex_alu_src2_sel;
     logic ex_is_mem_write, ex_is_read_unsigned, ex_reg_write, ex_is_load;
-    logic comparison_true, is_target_taken;
+    logic comparison_true, is_target_taken, ex_is_io;
     logic [1:0] ex_mem_access_size, ex_forward_mem, ex_forward_wb;
     logic    [3:0] w_en;
     alu_op_e       ex_alu_op;
@@ -48,9 +54,11 @@ module rv32i_core
     // MEM
     logic [31:0] mem_alu_out, mem_pc_plus_4, read_data_raw, mem_read_data;
     logic [4:0] mem_rd;
-    logic mem_valid, mem_is_read_unsigned, mem_reg_write;
-    logic    [1:0] mem_mem_access_size;
-    wb_sel_e       mem_wb_sel;
+    logic mem_valid, mem_is_read_unsigned, mem_reg_write, mem_is_mem_write, mem_is_io;
+    logic    [ 7:0] mem_store_byte;
+    logic    [31:0] dmem_read_data;
+    logic    [ 1:0] mem_mem_access_size;
+    wb_sel_e        mem_wb_sel;
 
     // WB
     logic [31:0] wb_alu_out, wb_read_data, wb_pc_plus_4, wb_data;
@@ -242,6 +250,8 @@ module rv32i_core
         .w_en           (w_en)
     );
 
+    assign ex_is_io = ~ex_alu_out[31];
+
     // Its input register is part of the EX/MEM boundary, so the address comes straight from the ALU
     dmem #(
         .INIT_FILE(DMEM_INIT_FILE)
@@ -249,21 +259,23 @@ module rv32i_core
         .clk          (clk),
         .address      (ex_alu_out),
         .d_in         (store_data),
-        .w_en         (w_en),
-        .read_data_raw(read_data_raw)
+        .w_en         (ex_is_io ? 4'b0000 : w_en),
+        .read_data_raw(dmem_read_data)
     );
 
     // ---------------------------------------------------------------- EX/MEM
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            mem_valid     <= 1'b0;
-            mem_reg_write <= 1'b0;
-            mem_alu_out   <= 32'b0;
+            mem_valid        <= 1'b0;
+            mem_reg_write    <= 1'b0;
+            mem_is_mem_write <= 1'b0;
+            mem_alu_out      <= 32'b0;
         end else begin
-            mem_valid     <= ex_valid;
-            mem_reg_write <= ex_reg_write;
-            mem_alu_out   <= ex_alu_out;  // alu_out Delay
+            mem_valid        <= ex_valid;
+            mem_reg_write    <= ex_reg_write;
+            mem_is_mem_write <= ex_is_mem_write;
+            mem_alu_out      <= ex_alu_out;  // alu_out Delay
         end
     end
 
@@ -273,9 +285,16 @@ module rv32i_core
         mem_mem_access_size  <= ex_mem_access_size;
         mem_is_read_unsigned <= ex_is_read_unsigned;
         mem_wb_sel           <= ex_wb_sel;
+        mem_store_byte       <= store_data[7:0];
     end
 
     // ---------------------------------------------------------------- MEM
+
+    assign mem_is_io     = ~mem_alu_out[31];
+    assign io_write      = mem_is_mem_write & mem_is_io;
+    assign io_address    = mem_alu_out;
+    assign io_write_data = mem_store_byte;
+    assign read_data_raw = mem_is_io ? io_read_data : dmem_read_data;
 
     load_align u_load_align (
         .read_data_raw   (read_data_raw),
