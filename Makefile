@@ -5,6 +5,7 @@
 # make wave-rv32i_core PROGRAM=load_use    the same for one program on the core
 # make spike           run every program on the core and on Spike, compare each instruction
 # make arch-test ARCH_TEST=folder    the same for the official architecture tests, see below
+# make bitstream       build build/fpga/hello.bit for the Nexys A7 (needs Vivado on the PATH)
 # make random          the same for new random programs (COUNT=1000 FIRST=1 sets how many and which)
 
 BUILD   := build
@@ -27,7 +28,7 @@ CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs spike random arch-test
+.PHONY: lint test programs spike random arch-test bitstream
 .SECONDARY:
 
 lint:
@@ -66,6 +67,21 @@ $(BUILD)/programs/c_O2_%/program.elf: tests/c/%.c $(wildcard tests/common/*) scr
 	@mkdir -p $(@D)
 	@$(CC) $(CFLAGS) -O2 -ffreestanding -fno-tree-loop-distribute-patterns -Wall -Wextra $(C_FILES) $< -lgcc -o $@
 	@python3 scripts/elf2mem.py $@ $(@D)
+
+# Programs for the board. They use the UART, so only the fpga_top testbench runs them
+FPGA_PROGRAMS := $(patsubst tests/fpga/%.c,$(BUILD)/programs/fpga_%/program.elf,$(wildcard tests/fpga/*.c))
+$(BUILD)/programs/fpga_%/program.elf: tests/fpga/%.c tests/fpga/uart.h $(wildcard tests/common/*) scripts/elf2mem.py
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -O2 -ffreestanding -Wall -Wextra $(C_FILES) $< -lgcc -o $@
+	@python3 scripts/elf2mem.py $@ $(@D)
+
+test-fpga_top wave-fpga_top test: $(FPGA_PROGRAMS)
+
+bitstream: $(BUILD)/programs/fpga_hello/program.elf
+	@mkdir -p $(BUILD)/fpga
+	@cp $(BUILD)/programs/fpga_hello/*.mem $(BUILD)/fpga/
+	@cd $(BUILD)/fpga && vivado -mode batch -source ../../fpga/build.tcl > build.log || { tail -20 build.log; exit 1; }
+	@grep '^RESULT' $(BUILD)/fpga/build.log
 
 programs: $(PROGRAMS:%=$(BUILD)/programs/%/program.elf)
 	@printf '%s\n' $(PROGRAMS) > $(BUILD)/programs/list.txt
