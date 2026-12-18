@@ -1,0 +1,320 @@
+`timescale 1ns / 1ps
+`default_nettype none
+
+// Top level of the 5-stage pipeline: every module, the pipeline registers and the logic between
+// them. See core.txt and pipeline_registers.txt. Stage prefixes: if_, id_, ex_, mem_, wb_.
+module rv32i_core
+    import rv32i_pkg::*;
+#(
+    parameter string IMEM_INIT_FILE = "program.mem",
+    parameter string DMEM_INIT_FILE = "data.mem"
+) (
+    input  wire logic clk,
+    input  wire logic rst,
+    output logic      wb_valid  // an instruction retires in this cycle
+);
+
+    // ---------------------------------------------------------------- Signals
+
+    // Stall and flush
+    logic stall, flush_ifid, flush_idex;
+
+    // IF
+    logic [31:0] if_pc, if_pc_plus_4, new_pc;
+
+    // ID
+    logic [31:0] id_instruction, id_pc, id_pc_plus_4, id_immediate, jal_target_pc;
+    logic [31:0] id_rs1_data, id_rs2_data;
+    logic [4:0] rs1, rs2, id_rd;
+    logic id_valid, is_jal, id_is_branch_or_jalr, id_is_jalr, id_alu_src1_sel, id_alu_src2_sel;
+    logic id_is_mem_write, id_is_read_unsigned, id_reg_write, id_is_load, uses_rs1, uses_rs2;
+    logic [1:0] id_mem_access_size, id_forward_mem, id_forward_wb;
+    alu_op_e id_alu_op;
+    wb_sel_e id_wb_sel;
+
+    // EX
+    logic [31:0] ex_pc, ex_pc_plus_4, ex_immediate, ex_rs1_data, ex_rs2_data;
+    logic [31:0] actual_rs1_data, actual_rs2_data, alu_src1, alu_src2, ex_alu_out;
+    logic [31:0] branch_target, jalr_target, target_pc, store_data;
+    logic [4:0] ex_rd;
+    logic ex_valid, ex_is_branch_or_jalr, ex_is_jalr, ex_alu_src1_sel, ex_alu_src2_sel;
+    logic ex_is_mem_write, ex_is_read_unsigned, ex_reg_write, ex_is_load;
+    logic comparison_true, is_target_taken;
+    logic [1:0] ex_mem_access_size, ex_forward_mem, ex_forward_wb;
+    logic    [3:0] w_en;
+    alu_op_e       ex_alu_op;
+    wb_sel_e       ex_wb_sel;
+
+    // MEM
+    logic [31:0] mem_alu_out, mem_pc_plus_4, read_data_raw, mem_read_data;
+    logic [4:0] mem_rd;
+    logic mem_valid, mem_is_read_unsigned, mem_reg_write;
+    logic    [1:0] mem_mem_access_size;
+    wb_sel_e       mem_wb_sel;
+
+    // WB
+    logic [31:0] wb_alu_out, wb_read_data, wb_pc_plus_4, wb_data;
+    logic    [4:0] wb_rd;
+    logic          wb_reg_write;
+    wb_sel_e       wb_wb_sel;
+
+    // ---------------------------------------------------------------- Stall and flush
+
+    assign flush_ifid = is_jal | is_target_taken;
+    assign flush_idex = is_target_taken | stall;
+
+    // ---------------------------------------------------------------- IF
+
+    assign if_pc_plus_4 = if_pc + 32'd4;
+
+    // A jump in EX is older than a JAL in ID, so it wins
+    always_comb begin
+        case ({
+            is_jal, is_target_taken
+        })
+            2'b00:   new_pc = if_pc_plus_4;
+            2'b10:   new_pc = jal_target_pc;
+            default: new_pc = target_pc;
+        endcase
+    end
+
+    pc u_pc (
+        .clk   (clk),
+        .rst   (rst),
+        .en    (~stall),
+        .new_pc(new_pc),
+        .pc    (if_pc)
+    );
+
+    // Its output register is part of the IF/ID boundary, so the instruction comes out in ID
+    imem #(
+        .INIT_FILE(IMEM_INIT_FILE)
+    ) u_imem (
+        .clk        (clk),
+        .rst        (rst | flush_ifid),
+        .en         (~stall),
+        .pc         (if_pc),
+        .instruction(id_instruction)
+    );
+
+    // ---------------------------------------------------------------- IF/ID
+
+    always_ff @(posedge clk) begin
+        if (rst | flush_ifid) begin
+            id_pc        <= 32'b0;
+            id_pc_plus_4 <= 32'b0;
+            id_valid     <= 1'b0;
+        end else if (~stall) begin
+            id_pc        <= if_pc;  // PC Delay
+            id_pc_plus_4 <= if_pc_plus_4;
+            id_valid     <= 1'b1;
+        end
+    end
+
+    // ---------------------------------------------------------------- ID
+
+    assign rs1           = id_instruction[19:15];
+    assign rs2           = id_instruction[24:20];
+    assign id_rd         = id_instruction[11:7];
+    assign jal_target_pc = id_pc + id_immediate;
+
+    control_generator u_control_generator (
+        .instruction      (id_instruction),
+        .is_jal           (is_jal),
+        .is_branch_or_jalr(id_is_branch_or_jalr),
+        .is_jalr          (id_is_jalr),
+        .alu_src1_sel     (id_alu_src1_sel),
+        .alu_src2_sel     (id_alu_src2_sel),
+        .alu_op           (id_alu_op),
+        .is_mem_write     (id_is_mem_write),
+        .mem_access_size  (id_mem_access_size),
+        .is_read_unsigned (id_is_read_unsigned),
+        .wb_sel           (id_wb_sel),
+        .reg_write        (id_reg_write),
+        .is_load          (id_is_load),
+        .uses_rs1         (uses_rs1),
+        .uses_rs2         (uses_rs2)
+    );
+
+    immgen u_immgen (
+        .instruction(id_instruction),
+        .immediate  (id_immediate)
+    );
+
+    regfile u_regfile (
+        .clk      (clk),
+        .rs1      (rs1),
+        .rs2      (rs2),
+        .rd       (wb_rd),
+        .wr_data  (wb_data),
+        .reg_write(wb_reg_write),
+        .rs1_data (id_rs1_data),
+        .rs2_data (id_rs2_data)
+    );
+
+    hazard_unit u_hazard_unit (
+        .rs1            (rs1),
+        .rs2            (rs2),
+        .uses_rs1       (uses_rs1),
+        .uses_rs2       (uses_rs2),
+        .idex_is_load   (ex_is_load),
+        .idex_reg_write (ex_reg_write),
+        .idex_rd        (ex_rd),
+        .exmem_reg_write(mem_reg_write),
+        .exmem_rd       (mem_rd),
+        .stall          (stall),
+        .forward_mem    (id_forward_mem),
+        .forward_wb     (id_forward_wb)
+    );
+
+    // ---------------------------------------------------------------- ID/EX
+
+    // Only the bits that can cause a side effect are cleared, which turns the instruction into a
+    // bubble.
+    always_ff @(posedge clk) begin
+        if (rst | flush_idex) begin
+            ex_valid             <= 1'b0;
+            ex_reg_write         <= 1'b0;
+            ex_is_mem_write      <= 1'b0;
+            ex_is_branch_or_jalr <= 1'b0;
+        end else begin
+            ex_valid             <= id_valid;
+            ex_reg_write         <= id_reg_write;
+            ex_is_mem_write      <= id_is_mem_write;
+            ex_is_branch_or_jalr <= id_is_branch_or_jalr;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        ex_pc               <= id_pc;
+        ex_pc_plus_4        <= id_pc_plus_4;
+        ex_rs1_data         <= id_rs1_data;
+        ex_rs2_data         <= id_rs2_data;
+        ex_immediate        <= id_immediate;
+        ex_rd               <= id_rd;
+        ex_is_jalr          <= id_is_jalr;
+        ex_alu_src1_sel     <= id_alu_src1_sel;
+        ex_alu_src2_sel     <= id_alu_src2_sel;
+        ex_alu_op           <= id_alu_op;
+        ex_mem_access_size  <= id_mem_access_size;
+        ex_is_read_unsigned <= id_is_read_unsigned;
+        ex_wb_sel           <= id_wb_sel;
+        ex_is_load          <= id_is_load;
+        ex_forward_mem      <= id_forward_mem;
+        ex_forward_wb       <= id_forward_wb;
+    end
+
+    // ---------------------------------------------------------------- EX
+
+    forwarding_unit u_forwarding_unit (
+        .rs1_data       (ex_rs1_data),
+        .rs2_data       (ex_rs2_data),
+        .mem_alu_out    (mem_alu_out),
+        .wb_data        (wb_data),
+        .forward_mem    (ex_forward_mem),
+        .forward_wb     (ex_forward_wb),
+        .actual_rs1_data(actual_rs1_data),
+        .actual_rs2_data(actual_rs2_data)
+    );
+
+    assign alu_src1 = ex_alu_src1_sel ? ex_pc : actual_rs1_data;
+    assign alu_src2 = ex_alu_src2_sel ? ex_immediate : actual_rs2_data;
+
+    alu u_alu (
+        .alu_src1       (alu_src1),
+        .alu_src2       (alu_src2),
+        .alu_op         (ex_alu_op),
+        .comparison_true(comparison_true),
+        .alu_out        (ex_alu_out)
+    );
+
+    assign branch_target   = ex_pc + ex_immediate;
+    assign jalr_target     = ex_alu_out;
+    assign target_pc       = ex_is_jalr ? jalr_target : branch_target;
+    assign is_target_taken = ex_is_branch_or_jalr & comparison_true;
+
+    store_align u_store_align (
+        .rs2_data       (actual_rs2_data),
+        .alu_out        (ex_alu_out[1:0]),
+        .mem_access_size(ex_mem_access_size),
+        .is_mem_write   (ex_is_mem_write),
+        .store_data     (store_data),
+        .w_en           (w_en)
+    );
+
+    // Its input register is part of the EX/MEM boundary, so the address comes straight from the ALU
+    dmem #(
+        .INIT_FILE(DMEM_INIT_FILE)
+    ) u_dmem (
+        .clk          (clk),
+        .address      (ex_alu_out),
+        .d_in         (store_data),
+        .w_en         (w_en),
+        .read_data_raw(read_data_raw)
+    );
+
+    // ---------------------------------------------------------------- EX/MEM
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            mem_valid     <= 1'b0;
+            mem_reg_write <= 1'b0;
+            mem_alu_out   <= 32'b0;
+        end else begin
+            mem_valid     <= ex_valid;
+            mem_reg_write <= ex_reg_write;
+            mem_alu_out   <= ex_alu_out;  // alu_out Delay
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        mem_rd               <= ex_rd;
+        mem_pc_plus_4        <= ex_pc_plus_4;
+        mem_mem_access_size  <= ex_mem_access_size;
+        mem_is_read_unsigned <= ex_is_read_unsigned;
+        mem_wb_sel           <= ex_wb_sel;
+    end
+
+    // ---------------------------------------------------------------- MEM
+
+    load_align u_load_align (
+        .read_data_raw   (read_data_raw),
+        .mem_alu_out     (mem_alu_out[1:0]),
+        .mem_access_size (mem_mem_access_size),
+        .is_read_unsigned(mem_is_read_unsigned),
+        .read_data       (mem_read_data)
+    );
+
+    // ---------------------------------------------------------------- MEM/WB
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            wb_valid     <= 1'b0;
+            wb_reg_write <= 1'b0;
+        end else begin
+            wb_valid     <= mem_valid;
+            wb_reg_write <= mem_reg_write;
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        wb_rd        <= mem_rd;
+        wb_alu_out   <= mem_alu_out;
+        wb_read_data <= mem_read_data;
+        wb_pc_plus_4 <= mem_pc_plus_4;
+        wb_wb_sel    <= mem_wb_sel;
+    end
+
+    // ---------------------------------------------------------------- WB
+
+    always_comb begin
+        case (wb_wb_sel)
+            WB_READ_DATA: wb_data = wb_read_data;
+            WB_PC_PLUS_4: wb_data = wb_pc_plus_4;
+            default:      wb_data = wb_alu_out;
+        endcase
+    end
+
+endmodule
+
+`default_nettype wire
