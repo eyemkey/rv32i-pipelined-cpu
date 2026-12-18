@@ -1,0 +1,48 @@
+"""Turn a program (ELF file) into program.mem and data.mem, the files IMEM and DMEM load.
+
+Usage: elf2mem.py program.elf output_folder
+"""
+
+import struct
+import sys
+from pathlib import Path
+
+# See memory_map.txt
+MEMORIES = {"program.mem": 0x8000_0000, "data.mem": 0x8001_0000}
+SIZE = 0x1_0000
+
+
+def load_segments(elf):
+    """Yield (address, bytes) for each part of the file that belongs in memory."""
+    if elf[:6] != b"\x7fELF\x01\x01":
+        sys.exit("not a 32-bit little-endian ELF file")
+    (header_offset,) = struct.unpack_from("<I", elf, 28)
+    entry_size, count = struct.unpack_from("<HH", elf, 42)
+    for i in range(count):
+        kind, offset, _, address, file_size = struct.unpack_from(
+            "<5I", elf, header_offset + i * entry_size
+        )
+        if kind == 1 and file_size > 0:  # 1 = PT_LOAD
+            yield address, elf[offset : offset + file_size]
+
+
+def main():
+    elf_path, out = Path(sys.argv[1]), Path(sys.argv[2])
+    images = {name: bytearray() for name in MEMORIES}
+    for address, data in load_segments(elf_path.read_bytes()):
+        for name, base in MEMORIES.items():
+            start = address - base
+            if 0 <= start and start + len(data) <= SIZE:
+                image = images[name]
+                image.extend(bytes(max(0, start + len(data) - len(image))))
+                image[start : start + len(data)] = data
+                break
+        else:
+            sys.exit(f"{elf_path}: {len(data)} bytes at {address:#x} don't fit in IMEM or DMEM")
+    for name, image in images.items():
+        image.extend(bytes(-len(image) % 4 or (0 if image else 4)))
+        words = struct.unpack(f"<{len(image) // 4}I", image)
+        (out / name).write_text("".join(f"{word:08x}\n" for word in words))
+
+
+main()
