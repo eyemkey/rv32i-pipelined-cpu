@@ -19,7 +19,7 @@ Uses (rst | flush_idex) as its sync rst, see Flushes and Load-use stall. It has 
 EX/MEM
 - DMEM input register (inside the BRAM): address, d_in, w_en
 - alu_out Delay: mem_alu_out
-- EX/MEM register: mem_access_size, is_read_unsigned, wb_sel, reg_write, rd, pc_plus_4, valid
+- EX/MEM register: mem_access_size, is_read_unsigned, wb_sel, reg_write, rd, pc_plus_4, is_mem_write, store_byte, valid
 
 MEM/WB
 - alu_out, read_data, pc_plus_4, wb_sel, reg_write, rd, valid
@@ -71,7 +71,7 @@ A stall never happens in the same cycle as a flush: a stall needs a load in EX, 
 Reset
 On rst, every control bit that causes a side effect goes to 0:
 - ID/EX: reg_write, is_mem_write, is_branch_or_jalr
-- EX/MEM: reg_write
+- EX/MEM: reg_write, is_mem_write
 - MEM/WB: reg_write
 valid also goes to 0 in IF/ID, ID/EX, EX/MEM and MEM/WB
 Without this, a reset while the core is running can cause a stray store, branch or register write

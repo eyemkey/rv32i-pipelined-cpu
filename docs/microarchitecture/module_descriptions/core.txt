@@ -1,12 +1,16 @@
 input clk
 input rst
 output wb_valid
+output io_write
+output io_address [31:0]
+output io_write_data [7:0]
+input io_read_data [31:0]
 
 Parameters: IMEM_INIT_FILE and DMEM_INIT_FILE, the files the memories load (program.mem and data.mem by default)
 
 Top level. Connects every module, the pipeline registers (see pipeline_registers.txt) and the small pieces of logic below
 The module is named rv32i_core
-wb_valid is 1 when an instruction retires. It is the only output until the UART is added for the board
+wb_valid is 1 when an instruction retires. 
 The retire trace is not a port. The testbench attaches it from outside, see rvfi.txt
 
 Names
@@ -32,7 +36,15 @@ EX stage
 - jalr_target = ex_alu_out
 - target_pc = ex_is_jalr ? jalr_target : branch_target
 - is_target_taken = ex_is_branch_or_jalr & comparison_true
-- DMEM address = ex_alu_out, d_in and w_en come from Store Align
+- DMEM address = ex_alu_out, d_in comes from Store Align
+- ex_is_io = ~ex_alu_out[31], see memory_map.txt
+- DMEM w_en = 0000 if ex_is_io, otherwise w_en from Store Align
+
+MEM stage
+- mem_is_io = ~mem_alu_out[31]
+- io_write = mem_is_mem_write & mem_is_io, io_address = mem_alu_out, io_write_data = mem_store_byte, which is store_data[7:0] from EX
+- read_data_raw = mem_is_io ? io_read_data : DMEM output. It feeds Load Align
+- io_read_data must answer in the same cycle. A load has no side effect on the device, so the core doesn't say when it reads
 
 WB stage
 - wb_data = wb_alu_out, wb_read_data or wb_pc_plus_4, picked by wb_wb_sel (0, 1, 2)
@@ -50,7 +62,7 @@ Checked in EX or later, for valid instructions only. A wrong-path instruction ne
 - a halfword load or store has address[0] = 0, a word load or store has address[1:0] = 0
 - a branch, JAL or JALR that is taken has target[1:0] = 0
 - the instruction is a legal RV32I instruction
-- the pc of the instruction is inside IMEM and every load or store address is inside DMEM (see memory_map.txt)
+- the pc of the instruction is inside IMEM and every load or store address is inside DMEM or is one of the two UART registers (see memory_map.txt)
 
 Checked every cycle
 - stall and flush_ifid are never high together

@@ -1,0 +1,19 @@
+input clk_100mhz
+input cpu_resetn
+output uart_tx
+output led
+
+The top level for the Nexys A7 board: rv32i_core, uart_tx, and the reset
+The pins are in fpga/nexys_a7.xdc
+
+Reset
+cpu_resetn is the board's CPU RESET button, 0 while it is pressed
+It can change at any time, so it passes through two flip-flops before the core uses it (a synchronizer). Without them, flip-flops in the core could see the change in different cycles
+Both start at 0 when the FPGA is programmed, so the core also starts in reset
+A reset restarts the program but doesn't restore DMEM (see dmem.txt)
+
+UART registers, see memory_map.txt
+- uart start = io_write & ~io_address[2], data = io_write_data
+- io_read_data = {31'b0, ready}, for every I/O load
+
+led turns on when the first instruction retires after a reset, so a dark LED means the core isn't running

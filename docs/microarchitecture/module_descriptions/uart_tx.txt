@@ -1,0 +1,17 @@
+input clk
+input rst
+input start
+input data [7:0]
+output ready
+output tx
+
+Parameter: CLKS_PER_BIT, the clock cycles each bit lasts. 868 by default: 100 MHz / 115200 baud
+
+Sends one byte over a serial line, 8N1: a start bit (0), 8 data bits with bit 0 first, then a stop bit (1)
+Each of the 10 bits lasts CLKS_PER_BIT cycles, so a byte takes 8680 cycles (87 us)
+tx is 1 when nothing is being sent
+ready is 1 when it can take a byte. start with ready = 1 loads data on the clock edge, and the start bit appears on tx in the next cycle
+ready goes to 0 in that same next cycle, and back to 1 when the stop bit has lasted its full time
+start with ready = 0 is ignored and the byte is lost, so software must read ready first
+tx comes straight from a flip-flop, so it never glitches
+Sync rst: tx = 1, ready = 1, and a byte that is being sent is dropped
