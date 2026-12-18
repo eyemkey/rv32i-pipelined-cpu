@@ -12,6 +12,6 @@ SECTIONS
 {
     .text : { *(.text.init) *(.text*) } > IMEM
     .data : { *(.tohost) *(.rodata* .srodata*) *(.data* .sdata*) } > DMEM  /* tohost comes first */
-    .bss  : { *(.bss* .sbss* COMMON) } > DMEM
+    .bss  : ALIGN(4) { _bss_start = .; *(.bss* .sbss* COMMON) . = ALIGN(4); _bss_end = .; } > DMEM
     _stack_top = ORIGIN(DMEM) + LENGTH(DMEM);
 }

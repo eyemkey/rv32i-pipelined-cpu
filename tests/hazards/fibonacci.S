@@ -2,6 +2,7 @@
 #include "test_macros.h"
 PROGRAM_START
     la   sp, _stack_top
+    li   s0, 0              // fib saves s0, and registers have no reset value
     li   a0, 10
     call fib
     CHECK(1, a0, 55)
