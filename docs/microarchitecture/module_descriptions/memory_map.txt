@@ -18,4 +18,5 @@ A word at 0x8001_0000, the first word of DMEM. A program ends by storing to it, 
 - 1 = pass
 - anything else = fail. riscv-tests stores (test number << 1) | 1
 The testbench watches for this store. It is an ordinary SW, so the core has no hardware for it
-Spike finds it by the symbol name tohost in the ELF. Spike treats it as 64 bits, so the word at 0x8001_0004 is reserved and stays 0
+Spike finds it by the symbol name tohost in the ELF, and only if there is also a symbol named fromhost. The core never uses fromhost
+Spike treats both as 64 bits, so 0x8001_0000 - 0x8001_000F is reserved: tohost, then fromhost at 0x8001_0008. Everything but the tohost word stays 0

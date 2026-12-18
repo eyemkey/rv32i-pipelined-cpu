@@ -1,0 +1,26 @@
+Retire trace. Simulation only, never synthesized
+Reports every instruction that retires, so a testbench can check the core one instruction at a time, and later compare it with Spike
+Uses the signal names of RVFI (RISC-V Formal Interface), so riscv-formal stays possible later
+
+rvfi_trace is a separate module in tb/core. The testbench attaches it inside rv32i_core with a SystemVerilog bind, so the core's RTL has no trace logic in it
+It reads the core's signals by name and never drives any of them
+
+Signals, all from the instruction in WB, meaningful only while rvfi_valid is 1
+- rvfi_valid: an instruction retires in this cycle (wb_valid)
+- rvfi_order [63:0]: 0 for the first instruction after reset, then counts up by 1
+- rvfi_insn [31:0]: the instruction
+- rvfi_pc_rdata [31:0]: its pc
+- rvfi_pc_wdata [31:0]: the pc of the next instruction to run: the jump or taken branch target, otherwise pc + 4
+- rvfi_rs1_addr, rvfi_rs2_addr [4:0]: source registers, 0 if the instruction doesn't read that register
+- rvfi_rs1_rdata, rvfi_rs2_rdata [31:0]: the values used in EX, after forwarding. 0 if the register isn't read
+- rvfi_rd_addr [4:0]: destination register, 0 if nothing is written
+- rvfi_rd_wdata [31:0]: the value written, 0 if rvfi_rd_addr is 0
+- rvfi_mem_addr [31:0]: address of the aligned word for a load or store (address[1:0] = 0), otherwise 0
+- rvfi_mem_rmask, rvfi_mem_wmask [3:0]: which bytes of that word are loaded or stored
+- rvfi_mem_rdata, rvfi_mem_wdata [31:0]: the whole word read, and the word given to DMEM. Only the bytes in the mask count
+
+RVFI also has trap, halt, intr, mode and ixl. They would be constants here, because the core has no traps, so they are left out
+
+How it works
+The core doesn't carry the instruction, the source values or the next pc to WB, because the hardware doesn't need them there
+The trace has its own copies of them in ID/EX, EX/MEM and MEM/WB registers, which move in step with the core's. Bubbles need no special care, because rvfi_valid is the core's own wb_valid

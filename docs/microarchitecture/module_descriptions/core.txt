@@ -1,8 +1,13 @@
 input clk
 input rst
+output wb_valid
+
+Parameters: IMEM_INIT_FILE and DMEM_INIT_FILE, the files the memories load (program.mem and data.mem by default)
 
 Top level. Connects every module, the pipeline registers (see pipeline_registers.txt) and the small pieces of logic below
-The outputs for the retire trace and for the board are not decided yet, they are part of the build plan
+The module is named rv32i_core
+wb_valid is 1 when an instruction retires. It is the only output until the UART is added for the board
+The retire trace is not a port. The testbench attaches it from outside, see rvfi.txt
 
 Names
 A signal that exists in more than one stage carries a stage prefix: if_, id_, ex_, mem_, wb_ (id_pc, ex_pc, ex_rd, mem_rd)
@@ -49,3 +54,9 @@ Checked in EX or later, for valid instructions only. A wrong-path instruction ne
 
 Checked every cycle
 - stall and flush_ifid are never high together
+- after a taken branch or JALR, ID and EX both hold bubbles
+- after a JAL, ID holds a bubble
+- after a stall, EX holds a bubble, and PC and ID keep the same pc and instruction
+- a bubble in EX can't store, jump, or write a register other than x0. A flush in IF/ID leaves addi x0, x0, 0, which has reg_write = 1 but rd = 0
+
+The assertions are in core_assertions, in tb/core, attached with a bind like the retire trace
