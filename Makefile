@@ -3,6 +3,8 @@
 # make test-alu        run one testbench (tb_alu.sv)
 # make wave-alu        run one testbench and open its waveform in GTKWave
 # make wave-rv32i_core PROGRAM=load_use    the same for one program on the core
+# make spike           run every program on the core and on Spike, compare each instruction
+# make random          the same for new random programs (COUNT=1000 FIRST=1 sets how many and which)
 
 BUILD   := build
 PKGS    := rtl/common/rv32i_pkg.sv
@@ -13,17 +15,18 @@ TESTS   := $(patsubst tb_%,%,$(basename $(notdir $(TBS))))
 INCS    := $(addprefix -I,$(sort $(dir $(RTL))))
 TB_SRC  := $(wildcard tb/*/*.sv)
 
-# Programs that run on the core: ours, and the official RV32I tests.
+# Programs that run on the core: hazard programs, the official RV32I tests, and C programs.
 # Two official tests need features this core leaves out: fence_i writes its own instructions (IMEM is
 # read-only) and ma_data uses misaligned loads and stores.
 HAZARDS  := $(sort $(basename $(notdir $(wildcard tests/hazards/*.S))))
 OFFICIAL := $(filter-out fence_i ma_data,$(sort $(basename $(notdir $(wildcard tests/riscv-tests/isa/rv32ui/*.S)))))
-PROGRAMS := $(HAZARDS) $(OFFICIAL:%=rv32ui_%)
+C_TESTS  := $(sort $(basename $(notdir $(wildcard tests/c/*.c))))
+PROGRAMS := $(HAZARDS) $(OFFICIAL:%=rv32ui_%) $(C_TESTS:%=c_O2_%) $(C_TESTS:%=c_O0_%)
 CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs
+.PHONY: lint test programs spike random
 .SECONDARY:
 
 lint:
@@ -51,6 +54,18 @@ $(BUILD)/programs/rv32ui_%/program.elf: tests/riscv-tests/isa/rv32ui/%.S $(wildc
 	@$(CC) $(CFLAGS) -Itests/riscv-tests/isa/macros/scalar -Itests/common $< -o $@
 	@python3 scripts/elf2mem.py $@ $(@D)
 
+# Each C program is built twice, because optimized and unoptimized code look very different
+C_FILES := tests/common/start.S tests/common/memory.c
+$(BUILD)/programs/c_O0_%/program.elf: tests/c/%.c $(wildcard tests/common/*) scripts/elf2mem.py
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -O0 -ffreestanding -Wall -Wextra $(C_FILES) $< -lgcc -o $@
+	@python3 scripts/elf2mem.py $@ $(@D)
+
+$(BUILD)/programs/c_O2_%/program.elf: tests/c/%.c $(wildcard tests/common/*) scripts/elf2mem.py
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -O2 -ffreestanding -fno-tree-loop-distribute-patterns -Wall -Wextra $(C_FILES) $< -lgcc -o $@
+	@python3 scripts/elf2mem.py $@ $(@D)
+
 programs: $(PROGRAMS:%=$(BUILD)/programs/%/program.elf)
 	@printf '%s\n' $(PROGRAMS) > $(BUILD)/programs/list.txt
 
@@ -58,6 +73,15 @@ test-rv32i_core wave-rv32i_core: programs
 
 test-%: $(BUILD)/%/sim
 	@cd $(BUILD)/$* && ./sim
+
+spike: programs $(BUILD)/rv32i_core/sim
+	@cd $(BUILD)/rv32i_core && ./sim +log > spike.txt || { cat spike.txt; exit 1; }
+	@python3 scripts/compare_spike.py $(BUILD)/programs
+
+COUNT := 1000
+FIRST := 1
+random: $(BUILD)/rv32i_core/sim
+	@python3 scripts/run_random.py --count $(COUNT) --first $(FIRST)
 
 wave-%: $(BUILD)/%/sim
 	@cd $(BUILD)/$* && ./sim +trace $(if $(PROGRAM),+only=$(PROGRAM)) && gtkwave waves.vcd

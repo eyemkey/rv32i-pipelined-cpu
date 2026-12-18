@@ -14,7 +14,7 @@ module tb_rv32i_core;
     import tb_pkg::*;
 
     localparam int          WORDS      = 16384;
-    localparam int          MAX_CYCLES = 20000;
+    localparam int          MAX_CYCLES = 1000000;
     localparam logic [31:0] RESET_PC   = 32'h8000_0000;
     localparam logic [31:0] TOHOST     = 32'h8001_0000;
 
@@ -46,6 +46,7 @@ module tb_rv32i_core;
     logic         done;
     logic  [31:0] tohost;
     string        program_name;
+    int           log_file = 0;  // with +log, every retired instruction is written here
 
     function automatic logic branch_taken(input logic [2:0] funct3, input logic [31:0] a, b);
         case (funct3)
@@ -163,6 +164,14 @@ module tb_rv32i_core;
         load_rd = (opcode == OPCODE_LOAD) ? rd : 5'd0;
     endfunction
 
+    // One line for scripts/compare_spike.py
+    function automatic void log_instruction();
+        $fdisplay(log_file, "%h %h %0d %h %h %b %b %h", dut.trace.rvfi_pc_rdata,
+                  dut.trace.rvfi_insn, dut.trace.rvfi_rd_addr, dut.trace.rvfi_rd_wdata,
+                  dut.trace.rvfi_mem_addr, dut.trace.rvfi_mem_rmask, dut.trace.rvfi_mem_wmask,
+                  dut.trace.rvfi_mem_wdata);
+    endfunction
+
     // ---- Coverage: did the programs really exercise each hazard? ----
 
     function automatic void cover_hazards();
@@ -228,7 +237,10 @@ module tb_rv32i_core;
         cycle++;
         if (!rst) begin
             cover_hazards();
-            if (dut.trace.rvfi_valid && !done) check_instruction();
+            if (dut.trace.rvfi_valid && !done) begin
+                if (log_file != 0) log_instruction();
+                check_instruction();
+            end
         end
     end
 
@@ -264,8 +276,11 @@ module tb_rv32i_core;
 
     task automatic run(input string name);
         start(name);
+        if ($test$plusargs("log")) log_file = $fopen({folder, "/", name, "/retire.log"}, "w");
         while (!done && cycle < MAX_CYCLES) @(negedge clk);
         if (!done) $fatal(1, "%s: no tohost store after %0d cycles, pc %h", name, cycle, dut.if_pc);
+        if (log_file != 0) $fclose(log_file);
+        log_file = 0;
         check({name, " tohost (failed check number * 2 + 1)"}, tohost, 32'd1);
     endtask
 
@@ -291,9 +306,17 @@ module tb_rv32i_core;
                 list, "%s", name
             ) == 1) begin
                 run(name);
-                $display("  %-18s %5d instructions %5d cycles", name, dut.trace.rvfi_order, cycle);
+                $display("  %-20s %5d instructions %5d cycles", name, dut.trace.rvfi_order, cycle);
             end
             $fclose(list);
+
+            // With +log the programs come from a script, which adds up the coverage of many runs
+            if ($test$plusargs("log")) begin
+                foreach (case_counts[i]) $display("COVER %0d %s", case_counts[i], i);
+                if (errors != 0) $fatal(1, "%0d failures in %0d checks", errors, checks);
+                $display("LOGGED %0d checks", checks);
+                $finish;
+            end
 
             // Reset at a random moment, then another program must still run correctly
             repeat (50) begin

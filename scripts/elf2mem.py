@@ -15,7 +15,7 @@ SIZE = 0x1_0000
 def load_segments(elf):
     """Yield (address, bytes) for each part of the file that belongs in memory."""
     if elf[:6] != b"\x7fELF\x01\x01":
-        sys.exit("not a 32-bit little-endian ELF file")
+        raise ValueError("not a 32-bit little-endian ELF file")
     (header_offset,) = struct.unpack_from("<I", elf, 28)
     entry_size, count = struct.unpack_from("<HH", elf, 42)
     for i in range(count):
@@ -26,10 +26,9 @@ def load_segments(elf):
             yield address, elf[offset : offset + file_size]
 
 
-def main():
-    elf_path, out = Path(sys.argv[1]), Path(sys.argv[2])
+def convert(elf_path, out):
     images = {name: bytearray() for name in MEMORIES}
-    for address, data in load_segments(elf_path.read_bytes()):
+    for address, data in load_segments(Path(elf_path).read_bytes()):
         for name, base in MEMORIES.items():
             start = address - base
             if 0 <= start and start + len(data) <= SIZE:
@@ -38,11 +37,14 @@ def main():
                 image[start : start + len(data)] = data
                 break
         else:
-            sys.exit(f"{elf_path}: {len(data)} bytes at {address:#x} don't fit in IMEM or DMEM")
+            raise ValueError(f"{len(data)} bytes at {address:#x} don't fit in IMEM or DMEM")
     for name, image in images.items():
-        image.extend(bytes(-len(image) % 4 or (0 if image else 4)))
+        if not image:
+            image.extend(bytes(4))
+        image.extend(bytes(-len(image) % 4))
         words = struct.unpack(f"<{len(image) // 4}I", image)
-        (out / name).write_text("".join(f"{word:08x}\n" for word in words))
+        (Path(out) / name).write_text("".join(f"{word:08x}\n" for word in words))
 
 
-main()
+if __name__ == "__main__":
+    convert(sys.argv[1], sys.argv[2])
