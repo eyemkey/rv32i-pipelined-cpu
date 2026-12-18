@@ -78,10 +78,11 @@ module core_assertions
     assert property (@(posedge clk) disable iff (rst) ex_valid |-> ex_pc[31:16] == 16'h8000)
     else $fatal(1, "pc %h is outside IMEM", ex_pc);
 
-    address_in_dmem :
+    address_on_the_map :
     assert property (@(posedge clk) disable iff (rst)
-        (ex_valid && (ex_is_load || ex_is_mem_write)) |-> ex_alu_out[31:16] == 16'h8001)
-    else $fatal(1, "address %h at pc %h is outside DMEM", ex_alu_out, ex_pc);
+        (ex_valid && (ex_is_load || ex_is_mem_write)) |->
+        (ex_alu_out[31:16] == 16'h8001 || ex_alu_out inside {32'h1000_0000, 32'h1000_0004}))
+    else $fatal(1, "address %h at pc %h is outside DMEM and the UART", ex_alu_out, ex_pc);
 
     half_aligned :
     assert property (@(posedge clk) disable iff (rst)

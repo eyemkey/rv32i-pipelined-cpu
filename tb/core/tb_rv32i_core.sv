@@ -20,7 +20,9 @@ module tb_rv32i_core;
 
     logic clk = 1'b0;
     logic rst = 1'b1;
-    logic wb_valid;
+    logic wb_valid, io_write;
+    logic [31:0] io_address, io_read_data;
+    logic [7:0] io_write_data;
 
     rv32i_core #(
         .IMEM_INIT_FILE(""),
@@ -28,6 +30,9 @@ module tb_rv32i_core;
     ) dut (
         .*
     );
+
+    // No program here uses I/O. tb_fpga_top tests it
+    assign io_read_data = 32'b0;
 
     bind rv32i_core rvfi_trace trace (.*);
     bind rv32i_core core_assertions assertions (.*);
