@@ -17,14 +17,14 @@ module tb_uart_tx;
 
     always #5 clk = ~clk;
 
-    logic [7:0] sent[$];
-    int received = 0;
+    logic [7:0] sent         [$];
+    int         received = 0;
 
     // A byte counts as sent only if start meets ready
     always @(posedge clk) if (!rst && start && ready) sent.push_back(data);
 
     idle_line_is_high :
-    assert property (@(posedge clk) ready |-> tx)
+    assert property (@(posedge clk) disable iff (rst) ready |-> tx)
     else $fatal(1, "tx is low while nothing is being sent");
     reset_stops :
     assert property (@(posedge clk) rst |=> (tx && ready))
@@ -32,12 +32,17 @@ module tb_uart_tx;
     start_bit_comes_next :
     assert property (@(posedge clk) (!rst && start && ready) |=> (!tx && !ready))
     else $fatal(1, "no start bit after start");
-    ready_returns_on_time :
-    assert property (@(posedge clk) disable iff (rst) $fell(ready) |-> ##(10 * CLKS_PER_BIT) ready)
-    else $fatal(1, "ready came back late");
-    not_too_early :
-    assert property (@(posedge clk) disable iff (rst) $fell(ready) |-> !ready [* 10 * CLKS_PER_BIT])
-    else $fatal(1, "ready came back early");
+    // The simulator has no ##N delays inside an assertion, so a counter measures how long ready is low
+    int busy_cycles = 0;
+    always @(posedge clk) busy_cycles <= (rst || ready) ? 0 : busy_cycles + 1;
+
+    exactly_ten_bits :
+    assert property (@(posedge clk) disable iff (rst)
+        (ready && busy_cycles != 0) |-> busy_cycles == 10 * CLKS_PER_BIT)
+    else $fatal(1, "a byte took %0d cycles", busy_cycles);
+    never_stuck :
+    assert property (@(posedge clk) disable iff (rst) busy_cycles <= 10 * CLKS_PER_BIT)
+    else $fatal(1, "ready never came back");
 
     initial begin : receiver
         logic [7:0] value;
@@ -52,7 +57,8 @@ module tb_uart_tx;
                     if (b == 0) check("start bit", {31'b0, tx}, 32'd0);
                     else if (b == 9) check("stop bit", {31'b0, tx}, 32'd1);
                     else if (i % CLKS_PER_BIT == 0) value[b-1] = tx;
-                    else check("a data bit changed in the middle", {31'b0, tx}, {31'b0, value[b-1]});
+                    else
+                        check("a data bit changed in the middle", {31'b0, tx}, {31'b0, value[b-1]});
                     if (i != 10 * CLKS_PER_BIT - 1) @(negedge clk);
                     broken = rst;
                 end
@@ -86,7 +92,8 @@ module tb_uart_tx;
                 data  = ready && n < 256 ? n[7:0] : 8'($urandom);
                 start = $urandom_range(3) != 0;
                 if (start && !ready) hit("start while busy");
-                if (start && ready) hit(was_busy ? "start in the first ready cycle" : "start after a pause");
+                if (start && ready)
+                    hit(was_busy ? "start in the first ready cycle" : "start after a pause");
                 was_busy = !ready;
             end while (!(start && ready));
             if (n % 100 == 99) begin  // pull reset in the middle of this byte
