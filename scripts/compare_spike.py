@@ -46,6 +46,8 @@ def read_core(path):
     """The same, from the testbench's retire.log."""
     with open(path) as log:
         for line in log:
+            if not line.endswith("\n") or len(line.split()) != 8:
+                raise ValueError("retire.log was cut short")
             pc, insn, rd, value, address, rmask, wmask, wdata = line.split()
             address, rmask, wmask = int(address, 16), int(rmask, 2), int(wmask, 2)
             load = store = None

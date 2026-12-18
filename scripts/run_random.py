@@ -46,17 +46,17 @@ def run_batch(job):
         if line.startswith("COVER "):
             _, count, name = line.split(" ", 2)
             coverage[name] += int(count)
+    if run.returncode != 0:  # the testbench or an assertion found it first
+        problem = [line for line in run.stdout.splitlines() if "FAIL" in line or "Fatal" in line]
+        failures[f"batch {seeds[0]}"] = "\n  ".join(problem[:3]) or "the simulator failed"
     for seed in seeds:
-        if not (batch / str(seed) / "retire.log").exists():
-            failures[seed] = "did not run"
-            continue
-        count, difference = compare(batch / str(seed))
+        try:
+            count, difference = compare(batch / str(seed))
+        except (OSError, ValueError) as error:
+            count, difference = 0, str(error)
         total += count
         if difference:
             failures[seed] = difference
-    if run.returncode != 0:
-        problem = [line for line in run.stdout.splitlines() if "FAIL" in line or "Fatal" in line]
-        failures.setdefault(f"batch {seeds[0]}", "\n  ".join(problem[:3]) or "the simulator failed")
     if failures:
         (batch / "simulator.txt").write_text(run.stdout)
     else:

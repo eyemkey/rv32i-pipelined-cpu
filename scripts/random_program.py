@@ -4,8 +4,8 @@ Usage: random_program.py seed > program.S
 
 Plain random instructions almost never depend on each other, so the choices are weighted toward what
 breaks pipelines: few registers (many dependencies), loads followed by uses, stores followed by loads
-of the same word, short jumps, and side effects on the wrong path. Every jump goes forward except
-counted loops, so a program always ends. It doesn't check itself: the comparison with Spike does.
+of the same word, short jumps, and side effects on the wrong path. Nothing jumps backward except
+counted loops and one kind of far jump that runs once, so a program always ends. It doesn't check itself: the comparison with Spike does.
 """
 
 import random
@@ -157,6 +157,22 @@ class Generator:
         return ([f"li   {counter}, {self.r.randint(1, 5)}", f"{start}:"] + body
                 + [f"addi {counter}, {counter}, -1", f"bnez {counter}, {start}"])
 
+    def far_jumps(self):
+        """Jump far forward, far back, then far forward again, to use the high offset bits."""
+        r, back, middle, end = self.r, self.label(), self.label(), self.label()
+        reach_of_a_branch = r.random() < 0.7
+        padding = r.randint(512, 900) if reach_of_a_branch else r.randint(900, 3000)
+
+        def jump(to):
+            if reach_of_a_branch and r.random() < 0.7:
+                reg = r.choice(self.pool)
+                return f"{r.choice(['beq', 'bge', 'bgeu'])} {reg}, {reg}, {to}"  # always taken
+            return f"jal {self.target()}, {to}"
+
+        return ([jump(middle), f"{back}:"] + self.simple() + [jump(end)]
+                + [f".fill {padding}, 4, 0x13", f"{middle}:"] + self.simple()
+                + [jump(back), f"{end}:"])
+
     def function(self, number):
         body = [line for _ in range(self.r.randint(1, 5)) for line in self.simple()]
         return [f"f{number}:"] + body + ["ret"]
@@ -165,7 +181,10 @@ class Generator:
         return self.r.choice(EDGE_VALUES) if self.r.random() < 0.3 else self.r.getrandbits(32)
 
     def program(self):
-        main = self.block(self.r.randint(40, 120))
+        main = self.block(self.r.randint(20, 60))
+        if self.r.random() < 0.3:
+            main += self.far_jumps()
+        main += self.block(self.r.randint(20, 60))
         functions = self.function(0) + self.function(1)
         setup = [f"li   {reg}, {self.value():#x}" for reg in FREE + ["s1", "s2", "ra", "t6"]]
         lines = ["    .section .text.init", "    .globl _start", "_start:"]
