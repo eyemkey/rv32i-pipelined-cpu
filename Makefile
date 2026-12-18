@@ -16,8 +16,9 @@ INCS    := $(addprefix -I,$(sort $(dir $(RTL))))
 
 lint:
 	@fail=0; for f in $(RTL); do \
-	    m=$$(basename $$f .sv); \
-	    if verilator --lint-only -Wall --quiet-stats $(INCS) --top-module $$m $(PKGS) $$f; \
+	    m=$$(basename $$f .sv); top=$$m; extra=; \
+	    if [ $$m = pc ]; then top=lint_pc; extra=tb/if/lint_pc.sv; fi; \
+	    if verilator --lint-only -Wall --quiet-stats $(INCS) --top-module $$top $(PKGS) $$f $$extra; \
 	    then echo "lint ok: $$m"; else echo "LINT FAILED: $$m"; fail=1; fi; \
 	done; test $$fail -eq 0
 
