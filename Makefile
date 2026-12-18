@@ -4,6 +4,7 @@
 # make wave-alu        run one testbench and open its waveform in GTKWave
 # make wave-rv32i_core PROGRAM=load_use    the same for one program on the core
 # make spike           run every program on the core and on Spike, compare each instruction
+# make arch-test ARCH_TEST=folder    the same for the official architecture tests, see below
 # make random          the same for new random programs (COUNT=1000 FIRST=1 sets how many and which)
 
 BUILD   := build
@@ -26,7 +27,7 @@ CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs spike random
+.PHONY: lint test programs spike random arch-test
 .SECONDARY:
 
 lint:
@@ -77,6 +78,23 @@ test-%: $(BUILD)/%/sim
 spike: programs $(BUILD)/rv32i_core/sim
 	@cd $(BUILD)/rv32i_core && ./sim +log > spike.txt || { cat spike.txt; exit 1; }
 	@python3 scripts/compare_spike.py $(BUILD)/programs
+
+# The official architecture tests are 7 MB, so they aren't copied here. ARCH_TEST is a clone of
+# https://github.com/riscv/riscv-arch-test. The results here used commit
+# 507ed843c2f345105b8cec89ed5a4838a0cc281c. I-jal is left out: it needs 112 KB of instruction memory.
+ARCH_TEST  ?= ../riscv-arch-test
+ARCH_TESTS := $(filter-out I-jal-00,$(sort $(basename $(notdir $(wildcard $(ARCH_TEST)/tests/rv32i/I/*.S)))))
+
+$(BUILD)/arch/%/program.elf: $(ARCH_TEST)/tests/rv32i/I/%.S $(wildcard tests/common/*) scripts/elf2mem.py
+	@mkdir -p $(@D)
+	@$(CC) $(CFLAGS) -Itests/common $< -o $@
+	@python3 scripts/elf2mem.py $@ $(@D)
+
+arch-test: $(ARCH_TESTS:%=$(BUILD)/arch/%/program.elf) $(BUILD)/rv32i_core/sim
+	@test -n "$(ARCH_TESTS)" || { echo "no tests found in $(ARCH_TEST)"; exit 1; }
+	@printf '%s\n' $(ARCH_TESTS) > $(BUILD)/arch/list.txt
+	@cd $(BUILD)/rv32i_core && ./sim +log +programs=../arch > arch.txt || { cat arch.txt; exit 1; }
+	@python3 scripts/compare_spike.py $(BUILD)/arch
 
 COUNT := 1000
 FIRST := 1
