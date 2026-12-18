@@ -1,0 +1,26 @@
+input instruction [31:0]
+output immediate [31:0]
+
+Combinational, ID stage. Builds the sign-extended immediate of the instruction in ID
+Decodes the format from opcode (instruction[6:0]) on its own, it does not take any signal from the Control Generator
+immediate goes to the JAL adder (ID) and into the ID/EX register (alu_src2 mux input 1 and the branch target adder in EX)
+
+Formats (i = instruction)
+- I: {{20{i[31]}}, i[31:20]}
+- S: {{20{i[31]}}, i[31:25], i[11:7]}
+- B: {{19{i[31]}}, i[31], i[7], i[30:25], i[11:8], 1'b0}
+- U: {i[31:12], 12'b0}
+- J: {{11{i[31]}}, i[31], i[19:12], i[20], i[30:21], 1'b0}
+
+Per opcode
+- OP-IMM (0010011), LOAD (0000011), JALR (1100111): I
+- STORE  (0100011): S
+- BRANCH (1100011): B
+- LUI    (0110111), AUIPC (0010111): U
+- JAL    (1101111): J
+- OP (0110011), FENCE (0001111), SYSTEM (1110011), any other opcode: 32'b0
+
+Every immediate except U is sign extended from i[31]
+B and J immediates always have bit 0 = 0, so branch and JAL targets are multiples of 2
+SLLI, SRLI and SRAI use the I format as is. For SRAI, bits [11:5] of the immediate hold 0100000. The ALU only uses alu_src2[4:0] as the shift amount (see alu.txt), so ImmGen does not need to strip them
+The output for OP, FENCE, SYSTEM and unknown opcodes is never used, it is 0 only so it is defined
