@@ -1,0 +1,82 @@
+`timescale 1ns / 1ps
+`default_nettype none
+
+// Technique: ask the question instead of copying the equations. For each operand, the model finds
+// the newest older instruction that writes it, and from that decides where the value comes from.
+// Registers come from a small set, so matches are common.
+module tb_hazard_unit;
+    import tb_pkg::*;
+
+    logic [4:0] rs1, rs2, idex_rd, exmem_rd;
+    logic uses_rs1, uses_rs2, idex_is_load, idex_reg_write, exmem_reg_write, stall;
+    logic [1:0] forward_mem, forward_wb;
+
+    hazard_unit dut (.*);
+
+    typedef enum {
+        NONE,
+        FROM_IDEX,
+        FROM_EXMEM
+    } source_e;
+
+    function automatic source_e newest_writer(input logic uses, input logic [4:0] rs);
+        if (!uses || rs == 5'd0) return NONE;
+        if (idex_reg_write && idex_rd == rs) return FROM_IDEX;  // newer, so look here first
+        if (exmem_reg_write && exmem_rd == rs) return FROM_EXMEM;
+        return NONE;
+    endfunction
+
+    initial begin
+        source_e s1, s2;
+        if ($test$plusargs("trace")) begin
+            $dumpfile("waves.vcd");
+            $dumpvars;
+        end
+        declare_bin("stall on rs1");
+        declare_bin("stall on rs2");
+        declare_bin("rs1 from mem");
+        declare_bin("rs1 from wb");
+        declare_bin("rs2 from mem");
+        declare_bin("rs2 from wb");
+        declare_bin("both stages write rs1");
+        declare_bin("writer targets x0");
+        declare_bin("rs field not used");
+        declare_bin("bubble with a matching rd");
+
+        repeat (100000) begin
+            rs1      = 5'($urandom_range(3));
+            rs2      = 5'($urandom_range(3));
+            idex_rd  = 5'($urandom_range(3));
+            exmem_rd = 5'($urandom_range(3));
+            if ($urandom_range(3) == 0) begin  // sometimes use the upper register bits too
+                rs1      = 5'($urandom);
+                rs2      = 5'($urandom);
+                idex_rd  = 5'($urandom);
+                exmem_rd = 5'($urandom);
+            end
+            {uses_rs1, uses_rs2, idex_is_load, idex_reg_write, exmem_reg_write} = 5'($urandom);
+            #1;
+            s1 = newest_writer(uses_rs1, rs1);
+            s2 = newest_writer(uses_rs2, rs2);
+
+            check("stall", 32'(stall), 32'(idex_is_load && (s1 == FROM_IDEX || s2 == FROM_IDEX)));
+            check("forward_mem", 32'(forward_mem), 32'({s1 == FROM_IDEX, s2 == FROM_IDEX}));
+            check("forward_wb", 32'(forward_wb), 32'({s1 == FROM_EXMEM, s2 == FROM_EXMEM}));
+
+            if (stall && s1 == FROM_IDEX) hit("stall on rs1");
+            if (stall && s2 == FROM_IDEX) hit("stall on rs2");
+            if (s1 == FROM_IDEX) hit("rs1 from mem");
+            if (s1 == FROM_EXMEM) hit("rs1 from wb");
+            if (s2 == FROM_IDEX) hit("rs2 from mem");
+            if (s2 == FROM_EXMEM) hit("rs2 from wb");
+            if (s1 == FROM_IDEX && exmem_reg_write && exmem_rd == rs1) hit("both stages write rs1");
+            if (uses_rs1 && rs1 == 0 && idex_reg_write && idex_rd == 0) hit("writer targets x0");
+            if (!uses_rs1 && rs1 != 0 && idex_reg_write && idex_rd == rs1) hit("rs field not used");
+            if (uses_rs1 && rs1 != 0 && idex_is_load && !idex_reg_write && idex_rd == rs1)
+                hit("bubble with a matching rd");
+        end
+        finish_test("hazard_unit");
+    end
+endmodule
+
+`default_nettype wire
