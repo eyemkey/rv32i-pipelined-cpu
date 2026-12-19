@@ -279,7 +279,7 @@ module rv32i_core
 
     load_align u_load_align (
         .read_data_raw   (read_data_raw),
-        .mem_alu_out     (mem_alu_out[1:0]),
+        .byte_offset     (mem_alu_out[1:0]),
         .mem_access_size (mem_mem_access_size),
         .is_read_unsigned(mem_is_read_unsigned),
         .read_data       (mem_read_data)

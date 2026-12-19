@@ -1,18 +1,18 @@
 input read_data_raw [31:0]
-input mem_alu_out [1:0]
+input byte_offset [1:0]
 input mem_access_size [1:0]
 input is_read_unsigned
 output read_data [31:0]
 
 Combinational, MEM stage. Sits between DMEM and the MEM/WB register
-All inputs are MEM-stage copies: read_data_raw from DMEM, mem_alu_out[1:0] from alu_out Delay, mem_access_size and is_read_unsigned from the EX/MEM register
+All inputs are MEM-stage copies: read_data_raw from DMEM, byte_offset from alu_out Delay (mem_alu_out[1:0], the lowest 2 bits of the load address), mem_access_size and is_read_unsigned from the EX/MEM register
 
 DMEM returns the whole aligned word that contains the requested bytes
-- mem_alu_out[1:0]: which byte lane the requested data starts in
+- byte_offset: which byte of the word the requested data starts at, 0 to 3
 - mem_access_size: how many bytes to keep. 00 = byte, 01 = halfword, 10 = word (funct3[1:0] of the load)
 - is_read_unsigned: fill the upper bits with zeros (LBU, LHU) or with the sign bit (LB, LH). funct3[2] of the load
 
-shifted = read_data_raw >> (8 * mem_alu_out[1:0])
+shifted = read_data_raw >> (8 * byte_offset)
 - byte (LB/LBU):     read_data = {{24{~is_read_unsigned & shifted[7]}},  shifted[7:0]}
 - halfword (LH/LHU): read_data = {{16{~is_read_unsigned & shifted[15]}}, shifted[15:0]}
 - word (LW):         read_data = read_data_raw

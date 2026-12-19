@@ -7,7 +7,7 @@ module tb_load_align;
     import tb_pkg::*;
 
     logic [31:0] read_data_raw, read_data;
-    logic [1:0] mem_alu_out, mem_access_size;
+    logic [1:0] byte_offset, mem_access_size;
     logic is_read_unsigned;
 
     load_align dut (.*);
@@ -29,7 +29,7 @@ module tb_load_align;
             logic [31:0] expected;
             logic        top;
             read_data_raw                                    = $urandom;
-            {mem_access_size, mem_alu_out, is_read_unsigned} = {2'(size), 2'(offset), 1'(u)};
+            {mem_access_size, byte_offset, is_read_unsigned} = {2'(size), 2'(offset), 1'(u)};
             #1;
             top = read_data_raw[8*(offset+(1<<size))-1];
             for (int i = 0; i < 4; i++)
