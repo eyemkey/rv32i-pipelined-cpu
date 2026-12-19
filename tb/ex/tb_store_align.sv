@@ -7,7 +7,7 @@ module tb_store_align;
     import tb_pkg::*;
 
     logic [31:0] rs2_data, store_data;
-    logic [1:0] alu_out, mem_access_size;
+    logic [1:0] byte_offset, mem_access_size;
     logic       is_mem_write;
     logic [3:0] w_en;
 
@@ -28,8 +28,8 @@ module tb_store_align;
         for (int size = 0; size < 3; size++)
         for (int offset = 0; offset < 4; offset += 1 << size)
         for (int we = 0; we < 2; we++) begin
-            rs2_data                                 = $urandom;
-            {mem_access_size, alu_out, is_mem_write} = {2'(size), 2'(offset), 1'(we)};
+            rs2_data                                     = $urandom;
+            {mem_access_size, byte_offset, is_mem_write} = {2'(size), 2'(offset), 1'(we)};
             foreach (old_bytes[i]) old_bytes[i] = 8'($urandom);
             #1;
             foreach (memory[i]) memory[i] = w_en[i] ? store_data[8*i+:8] : old_bytes[i];

@@ -235,7 +235,7 @@ module rv32i_core
 
     store_align u_store_align (
         .rs2_data       (actual_rs2_data),
-        .alu_out        (ex_alu_out[1:0]),
+        .byte_offset    (ex_alu_out[1:0]),
         .mem_access_size(ex_mem_access_size),
         .is_mem_write   (ex_is_mem_write),
         .store_data     (store_data),
