@@ -40,9 +40,12 @@ module tb_hazard_unit;
         declare_bin("rs2 from wb");
         declare_bin("both stages write rs1");
         declare_bin("both stages write rs2");
-        declare_bin("writer targets x0");
-        declare_bin("rs field not used");
-        declare_bin("bubble with a matching rd");
+        declare_bin("writer targets x0, rs1");
+        declare_bin("writer targets x0, rs2");
+        declare_bin("rs1 field not used");
+        declare_bin("rs2 field not used");
+        declare_bin("bubble with rd matching rs1");
+        declare_bin("bubble with rd matching rs2");
 
         repeat (100000) begin
             rs1      = 5'($urandom_range(3));
@@ -72,10 +75,18 @@ module tb_hazard_unit;
             if (s2 == FROM_EXMEM) hit("rs2 from wb");
             if (s1 == FROM_IDEX && exmem_reg_write && exmem_rd == rs1) hit("both stages write rs1");
             if (s2 == FROM_IDEX && exmem_reg_write && exmem_rd == rs2) hit("both stages write rs2");
-            if (uses_rs1 && rs1 == 0 && idex_reg_write && idex_rd == 0) hit("writer targets x0");
-            if (!uses_rs1 && rs1 != 0 && idex_reg_write && idex_rd == rs1) hit("rs field not used");
+            if (uses_rs1 && rs1 == 0 && idex_reg_write && idex_rd == 0)
+                hit("writer targets x0, rs1");
+            if (uses_rs2 && rs2 == 0 && idex_reg_write && idex_rd == 0)
+                hit("writer targets x0, rs2");
+            if (!uses_rs1 && rs1 != 0 && idex_reg_write && idex_rd == rs1)
+                hit("rs1 field not used");
+            if (!uses_rs2 && rs2 != 0 && idex_reg_write && idex_rd == rs2)
+                hit("rs2 field not used");
             if (uses_rs1 && rs1 != 0 && idex_is_load && !idex_reg_write && idex_rd == rs1)
-                hit("bubble with a matching rd");
+                hit("bubble with rd matching rs1");
+            if (uses_rs2 && rs2 != 0 && idex_is_load && !idex_reg_write && idex_rd == rs2)
+                hit("bubble with rd matching rs2");
         end
         finish_test("hazard_unit");
     end
