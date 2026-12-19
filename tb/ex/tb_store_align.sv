@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// Technique: exhaustive. There are only 8 legal size and offset pairs, so test all of them. The check
+// Technique: exhaustive. There are only 7 legal size and offset pairs, so test all of them. The check
 // looks at the effect on a word of memory, because lanes with w_en = 0 don't matter.
 module tb_store_align;
     import tb_pkg::*;
