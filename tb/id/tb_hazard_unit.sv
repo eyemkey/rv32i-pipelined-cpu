@@ -39,6 +39,7 @@ module tb_hazard_unit;
         declare_bin("rs2 from mem");
         declare_bin("rs2 from wb");
         declare_bin("both stages write rs1");
+        declare_bin("both stages write rs2");
         declare_bin("writer targets x0");
         declare_bin("rs field not used");
         declare_bin("bubble with a matching rd");
@@ -70,6 +71,7 @@ module tb_hazard_unit;
             if (s2 == FROM_IDEX) hit("rs2 from mem");
             if (s2 == FROM_EXMEM) hit("rs2 from wb");
             if (s1 == FROM_IDEX && exmem_reg_write && exmem_rd == rs1) hit("both stages write rs1");
+            if (s2 == FROM_IDEX && exmem_reg_write && exmem_rd == rs2) hit("both stages write rs2");
             if (uses_rs1 && rs1 == 0 && idex_reg_write && idex_rd == 0) hit("writer targets x0");
             if (!uses_rs1 && rs1 != 0 && idex_reg_write && idex_rd == rs1) hit("rs field not used");
             if (uses_rs1 && rs1 != 0 && idex_is_load && !idex_reg_write && idex_rd == rs1)
