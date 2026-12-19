@@ -2,7 +2,7 @@
 `default_nettype none
 
 // Technique: a scoreboard. An array in the testbench remembers what every register should hold, and
-// both read ports are compared with it every cycle. Two assertions state the rules directly.
+// both read ports are compared with it every cycle. Assertions state the rules directly.
 module tb_regfile;
     import tb_pkg::*;
 
@@ -18,13 +18,20 @@ module tb_regfile;
     logic [31:0] model[32];
 
     // SVA: |-> means "if the left side is true, the right side must be true in the same cycle"
-    x0_reads_zero :
+    x0_reads_zero_rs1 :
     assert property (@(posedge clk) (rs1 == 5'd0) |-> (rs1_data == 32'b0))
-    else $fatal(1, "x0 read as %h", rs1_data);
+    else $fatal(1, "rs1: x0 read as %h", rs1_data);
+    x0_reads_zero_rs2 :
+    assert property (@(posedge clk) (rs2 == 5'd0) |-> (rs2_data == 32'b0))
+    else $fatal(1, "rs2: x0 read as %h", rs2_data);
     bypass_rs1 :
     assert property (@(posedge clk)
         (reg_write && rd != 5'd0 && rd == rs1) |-> (rs1_data == wr_data))
     else $fatal(1, "rs1 bypass gave %h, not %h", rs1_data, wr_data);
+    bypass_rs2 :
+    assert property (@(posedge clk)
+        (reg_write && rd != 5'd0 && rd == rs2) |-> (rs2_data == wr_data))
+    else $fatal(1, "rs2 bypass gave %h, not %h", rs2_data, wr_data);
 
     function automatic logic [31:0] expected_read(input logic [4:0] rs);
         if (rs == 0) return 32'b0;
