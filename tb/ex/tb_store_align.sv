@@ -27,23 +27,23 @@ module tb_store_align;
         repeat (500)
         for (int size = 0; size < 3; size++)
         for (int offset = 0; offset < 4; offset += 1 << size)
-        for (int we = 0; we < 2; we++) begin
+        for (int is_store = 0; is_store < 2; is_store++) begin
             rs2_data                                     = $urandom;
-            {mem_access_size, byte_offset, is_mem_write} = {2'(size), 2'(offset), 1'(we)};
+            {mem_access_size, byte_offset, is_mem_write} = {2'(size), 2'(offset), 1'(is_store)};
             foreach (old_bytes[i]) old_bytes[i] = 8'($urandom);
             #1;
             foreach (memory[i]) memory[i] = w_en[i] ? store_data[8*i+:8] : old_bytes[i];
             foreach (memory[i]) begin
                 logic       written;
                 logic [7:0] expected;
-                written  = we != 0 && i >= offset && i < offset + (1 << size);
+                written  = is_store != 0 && i >= offset && i < offset + (1 << size);
                 expected = written ? 8'(rs2_data >> (8 * (i - offset))) : old_bytes[i];
                 check($sformatf("size %0d offset %0d byte %0d", size, offset, i), 32'(memory[i]),
                       32'(expected));
                 check($sformatf("size %0d offset %0d w_en[%0d]", size, offset, i), 32'(w_en[i]),
                       32'(written));
             end
-            if (we != 0) hit($sformatf("size %0d offset %0d", size, offset));
+            if (is_store != 0) hit($sformatf("size %0d offset %0d", size, offset));
             else hit("not a store");
         end
         finish_test("store_align");
