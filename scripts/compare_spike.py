@@ -76,6 +76,7 @@ def compare(folder):
     subprocess.run(
         [*SPIKE, f"--log={folder / 'spike.log'}", str(folder / "program.elf")],
         timeout=120, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,  # otherwise Spike can leave the terminal's echo off
     )
     count = 0
     spike = read_spike(folder / "spike.log")
