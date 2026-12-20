@@ -67,8 +67,14 @@ class Generator:
         if r.random() < 0.6:
             return [], f"{min(offset, MIDDLE - size)}(s0)"
         base = r.choice(self.pool)  # a computed address, so the base needs forwarding too
-        return ([f"andi {base}, {self.source()}, {r.choice([0x7C, 0x1C, 0x3FC])}",
-                 f"add  {base}, {base}, s0"], f"{r.randrange(0, 4, size)}({base})")
+        lines = [f"andi {base}, {self.source()}, {r.choice([0x7C, 0x1C, 0x3FC])}",
+                 f"add  {base}, {base}, s0"]
+        if r.random() < 0.3:  # a pointer from memory: the access waits for the load of its own base
+            word = f"{r.randrange(-MIDDLE, MIDDLE, 4)}(s0)"
+            other = r.choice([name for name in self.pool if name != base])
+            lines += [f"sw   {base}, {word}", f"{r.choice(REG_OPS)} {other}, {other}, {self.source()}",
+                      f"lw   {base}, {word}"]
+        return lines, f"{r.randrange(0, 4, size)}({base})"
 
     def simple(self):
         """One unit without a jump: a list of instructions."""
