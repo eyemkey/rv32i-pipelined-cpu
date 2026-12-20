@@ -7,6 +7,7 @@
 # make arch-test ARCH_TEST=folder    the same for the official architecture tests, see below
 # make load PROGRAM=fpga_hello    send a program to the board over USB, no new bitstream (SW0 up first)
 # make bitstream       build build/fpga/hello.bit for the Nexys A7 (needs Vivado on the PATH)
+# make coremark        run CoreMark on the simulated core and print CoreMark/MHz
 # make random          the same for new random programs (COUNT=1000 FIRST=1 sets how many and which)
 
 BUILD   := build
@@ -29,7 +30,7 @@ CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs spike random arch-test bitstream load
+.PHONY: lint test programs spike random arch-test bitstream load coremark
 .SECONDARY:
 
 lint:
@@ -124,6 +125,28 @@ arch-test: $(ARCH_TESTS:%=$(BUILD)/arch/%/program.elf) $(BUILD)/rv32i_core/sim
 	@printf '%s\n' $(ARCH_TESTS) > $(BUILD)/arch/list.txt
 	@cd $(BUILD)/rv32i_core && ./sim +log +programs=../arch > arch.txt || { cat arch.txt; exit 1; }
 	@python3 scripts/compare_spike.py $(BUILD)/arch
+
+# CoreMark, unmodified except for the port files (core_portme.*, ee_printf.c). It's from
+# https://github.com/eembc/coremark, commit 96a71e474305e2ba177bcc5427a46f5429582bc8
+COREMARK_FLAGS := -O2
+ITERATIONS     := 10
+COREMARK_SRC   := $(wildcard tests/coremark/*.c)
+$(BUILD)/programs/coremark/program.elf: $(COREMARK_SRC) $(wildcard tests/coremark/*.h) tests/fpga/uart.h \
+    $(wildcard tests/common/*) scripts/elf2mem.py Makefile
+	@mkdir -p $(@D)
+	@cd tests/coremark && md5sum --quiet -c coremark.md5
+	@$(CC) $(CFLAGS) $(COREMARK_FLAGS) -ffreestanding -fno-tree-loop-distribute-patterns -Itests/coremark \
+	    -DITERATIONS=$(ITERATIONS) -DFLAGS_STR='"$(COREMARK_FLAGS)"' $(C_FILES) $(COREMARK_SRC) -lgcc -o $@
+	@python3 scripts/elf2mem.py $@ $(@D)
+
+$(BUILD)/bench/sim: $(RTL) $(PKGS) tb/bench/bench_rv32i_core.sv
+	@mkdir -p $(@D)
+	@verilator --binary --timing -O3 -CFLAGS -O2 -Wno-fatal $(INCS) --top-module bench_rv32i_core \
+	    --Mdir $(@D) -o sim $(PKGS) tb/bench/bench_rv32i_core.sv > $(@D)/build.log 2>&1 \
+	    || { cat $(@D)/build.log; exit 1; }
+
+coremark: $(BUILD)/programs/coremark/program.elf $(BUILD)/bench/sim
+	@python3 scripts/coremark.py $(BUILD)/programs/coremark $(BUILD)/bench/sim $(ITERATIONS)
 
 COUNT := 1000
 FIRST := 1
