@@ -28,7 +28,7 @@ module rvfi_trace
     input wire logic        ex_is_load,
     input wire logic        ex_is_mem_write,
     input wire logic [ 1:0] ex_mem_access_size,
-    input wire logic [31:0] ex_alu_out,
+    input wire logic [31:0] ex_address,
     input wire logic [31:0] store_data,
     input wire logic [ 3:0] w_en,
 
@@ -91,11 +91,11 @@ module rvfi_trace
             ex_trace.rs2_addr  = ex_rs2;
             ex_trace.rs2_rdata = actual_rs2_data;
         end
-        if (ex_is_load || ex_is_mem_write) ex_trace.mem_addr = {ex_alu_out[31:2], 2'b00};
+        if (ex_is_load || ex_is_mem_write) ex_trace.mem_addr = {ex_address[31:2], 2'b00};
         if (ex_is_load)
             case (ex_mem_access_size)
-                SIZE_BYTE: ex_trace.mem_rmask = 4'b0001 << ex_alu_out[1:0];
-                SIZE_HALF: ex_trace.mem_rmask = 4'b0011 << ex_alu_out[1:0];
+                SIZE_BYTE: ex_trace.mem_rmask = 4'b0001 << ex_address[1:0];
+                SIZE_HALF: ex_trace.mem_rmask = 4'b0011 << ex_address[1:0];
                 default:   ex_trace.mem_rmask = 4'b1111;
             endcase
         if (ex_is_mem_write) begin

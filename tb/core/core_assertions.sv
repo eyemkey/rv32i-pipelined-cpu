@@ -33,7 +33,7 @@ module core_assertions
     input wire logic        ex_is_load,
     input wire logic        ex_is_mem_write,
     input wire logic [ 1:0] ex_mem_access_size,
-    input wire logic [31:0] ex_alu_out,
+    input wire logic [31:0] ex_address,
     input wire logic        is_target_taken,
     input wire logic [31:0] target_pc
 );
@@ -81,20 +81,20 @@ module core_assertions
     address_on_the_map :
     assert property (@(posedge clk) disable iff (rst)
         (ex_valid && (ex_is_load || ex_is_mem_write)) |->
-        (ex_alu_out[31:16] == 16'h8002 || ex_alu_out inside {32'h1000_0000, 32'h1000_0004}))
-    else $fatal(1, "address %h at pc %h is outside DMEM and the UART", ex_alu_out, ex_pc);
+        (ex_address[31:16] == 16'h8002 || ex_address inside {32'h1000_0000, 32'h1000_0004}))
+    else $fatal(1, "address %h at pc %h is outside DMEM and the UART", ex_address, ex_pc);
 
     half_aligned :
     assert property (@(posedge clk) disable iff (rst)
         (ex_valid && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_HALF)
-        |-> !ex_alu_out[0])
-    else $fatal(1, "misaligned halfword address %h at pc %h", ex_alu_out, ex_pc);
+        |-> !ex_address[0])
+    else $fatal(1, "misaligned halfword address %h at pc %h", ex_address, ex_pc);
 
     word_aligned :
     assert property (@(posedge clk) disable iff (rst)
         (ex_valid && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_WORD)
-        |-> ex_alu_out[1:0] == 2'b00)
-    else $fatal(1, "misaligned word address %h at pc %h", ex_alu_out, ex_pc);
+        |-> ex_address[1:0] == 2'b00)
+    else $fatal(1, "misaligned word address %h at pc %h", ex_address, ex_pc);
 
     target_aligned :
     assert property (@(posedge clk) disable iff (rst) is_target_taken |-> target_pc[1:0] == 2'b00)

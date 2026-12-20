@@ -8,9 +8,8 @@ module tb_alu;
     import rv32i_pkg::*;
     import tb_pkg::*;
 
-    logic [31:0] alu_src1, alu_src2, alu_out;
+    logic [31:0] alu_src1, alu_src2, alu_out, sum;
     alu_op_e alu_op;
-    logic    comparison_true;
 
     alu dut (.*);
 
@@ -72,8 +71,7 @@ module tb_alu;
         #1;
         expected_result(a, b, 4'(op), result, taken);
         check($sformatf("op %0d a=%h b=%h alu_out", op, a, b), alu_out, result);
-        check($sformatf("op %0d a=%h b=%h comparison_true", op, a, b), 32'(comparison_true),
-              32'(taken));
+        check($sformatf("op %0d a=%h b=%h sum", op, a, b), sum, a + b);
         if (op < 9 || op > 14) hit($sformatf("op %0d", op));
         else if (taken) hit($sformatf("op %0d true", op));
         else hit($sformatf("op %0d false", op));
