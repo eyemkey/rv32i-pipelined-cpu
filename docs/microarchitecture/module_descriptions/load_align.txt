@@ -4,8 +4,8 @@ input mem_access_size [1:0]
 input is_read_unsigned
 output read_data [31:0]
 
-Combinational, MEM stage. Sits between DMEM and the MEM/WB register
-All inputs are MEM-stage copies: read_data_raw from DMEM, byte_offset from alu_out Delay (mem_alu_out[1:0], the lowest 2 bits of the load address), mem_access_size and is_read_unsigned from the EX/MEM register
+Combinational, MEM stage. Sits between the I/O read mux (DMEM or io_read_data, see core.txt) and the WB mux
+All inputs are MEM-stage copies: read_data_raw from the I/O read mux, byte_offset from alu_out Delay (mem_alu_out[1:0], the lowest 2 bits of the load address), mem_access_size and is_read_unsigned from the EX/MEM register
 
 DMEM returns the whole aligned word that contains the requested bytes
 - byte_offset: which byte of the word the requested data starts at, 0 to 3

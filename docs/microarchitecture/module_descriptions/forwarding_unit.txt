@@ -10,15 +10,15 @@ output actual_rs2_data [31:0]
 Combinational, EX stage. Picks the newest value of each source register for the instruction in EX
 - rs1_data, rs2_data, forward_mem and forward_wb come from the ID/EX register (forward bits are set by the Hazard Unit, see hazard_unit.txt)
 - mem_alu_out comes from the EX/MEM register (alu_out Delay): the result of the instruction one ahead, now in MEM
-- wb_data is the output of the WB mux: the result of the instruction two ahead, now in WB, the same value the register file is writing
+- wb_data comes from the MEM/WB register: the result of the instruction two ahead, now in WB, the same value the register file is writing
 
 actual_rs1_data = forward_mem[1] ? mem_alu_out : forward_wb[1] ? wb_data : rs1_data
 actual_rs2_data = forward_mem[0] ? mem_alu_out : forward_wb[0] ? wb_data : rs2_data
 forward_mem has priority because the instruction in MEM is newer than the one in WB. The Hazard Unit already never sets both bits for the same operand, so the priority is only a safety net
 
 Consumers: everything in EX that used to take rs1_data / rs2_data
-- actual_rs1_data: alu_src1 mux input 0. Covers ALU operands, branch compares, the JALR base and the load/store address base
-- actual_rs2_data: alu_src2 mux input 0 (R-type operands and branch compares) and Store Align (store data)
+- actual_rs1_data: alu_src1 mux input 0 and the Branch Unit. Covers ALU operands, branch compares, the JALR base and the load/store address base
+- actual_rs2_data: alu_src2 mux input 0 (R-type operands), the Branch Unit (branch compares) and Store Align (store data)
 
 Why mem_alu_out is enough for the MEM input (no pc_plus_4 or read_data)
 - loads: a load followed directly by a reader stalls, so its forward_mem is thrown away with the bubble. One cycle later the load is in WB and wb_data carries read_data
@@ -26,4 +26,4 @@ Why mem_alu_out is enough for the MEM input (no pc_plus_4 or read_data)
 - JALR: resolved in EX, the two instructions behind it are flushed. The next real instruction is in ID while the JALR is in WB, so the regfile bypass covers it
 - every other instruction that writes rd (LUI, AUIPC, OP, OP-IMM) has its result in alu_out
 
-Timing: wb_data comes after the WB mux, so the forwarding path is MEM/WB -> WB mux -> forwarding mux -> alu_src mux -> ALU
+Timing: the WB mux is in MEM, before the MEM/WB register, so the forwarding path is MEM/WB -> forwarding mux -> alu_src mux -> ALU, or MEM/WB -> forwarding mux -> Branch Unit for branches

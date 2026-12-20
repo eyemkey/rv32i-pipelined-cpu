@@ -11,7 +11,7 @@ In the core, byte_offset is driven by ex_address[1:0] (see core.txt)
 In the core, rs2_data is driven by actual_rs2_data from the Forwarding Unit, so a store writes the newest value of rs2 (see forwarding_unit.txt)
 
 mem_access_size: 00 = byte, 01 = halfword, 10 = word (same as funct3[1:0] of the store)
-byte_offset is the lowest 2 bits of the store address (alu_out[1:0] in EX). It says which byte of the word the store starts at, 0 to 3
+byte_offset is the lowest 2 bits of the store address (ex_address[1:0] in EX). It says which byte of the word the store starts at, 0 to 3
 
 store_data repeats the stored bytes across all lanes, so the data never needs shifting. w_en alone picks the lane:
 - byte (SB):     store_data = {4{rs2_data[7:0]}},  w_en = 4'b0001 << byte_offset
