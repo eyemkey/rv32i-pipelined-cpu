@@ -14,9 +14,9 @@ input update_state [1:0]
 
 Parameter: ENTRIES, a power of two, 64 by default
 
-IF stage. Guesses whether the instruction that is being fetched is a taken branch, and where it goes
+IF stage. Guesses whether the instruction that is being fetched is a taken branch or a JAL, and where it goes
 It has to guess from the pc alone, because the instruction only comes out of IMEM one cycle later
-It is a BTB (branch target buffer) with a 2-bit state in every entry. Only conditional branches are in it
+It is a BTB (branch target buffer) with a 2-bit state in every entry. Conditional branches and JALs are in it
 
 An entry
 - valid
@@ -32,7 +32,7 @@ Lookup, combinational, every cycle
 - predicted_target = {pc[31:17], target, 00}
 - btb_hit and btb_state go through IF/ID and ID/EX with the instruction and come back as update_hit and update_state
 
-Because index and tag together are the whole address inside IMEM, a hit is always the same branch that was stored, never another instruction. A branch always jumps to the same place, so the stored target is right and EX doesn't have to compare it
+Because index and tag together are the whole address inside IMEM, a hit is always the same branch that was stored, never another instruction. A branch or a JAL always jumps to the same place, so the stored target is right and EX doesn't have to compare it
 
 The state. state[1] is the guess
 - 00 strongly not taken
@@ -49,7 +49,7 @@ strongly taken       strongly taken          weakly taken
 This is the hysteresis version and not the saturating counter: a wrong guess in a weak state goes straight to the opposite strong state
 One odd branch doesn't change a strong guess, so the last round of a loop costs one wrong guess and not two. Two odd ones in a row do change it
 
-Update, on the clock edge, while the branch is in EX (update = 1 for a conditional branch, not for a JALR)
+Update, on the clock edge, while the branch is in EX (update = 1 for a conditional branch or a JAL, not for a JALR)
 - update_hit = 1: the entry gets the next state. Tag and target are written again with the same values
 - update_hit = 0 and taken: a new entry, weakly taken. It replaces whatever was there
 - update_hit = 0 and not taken: nothing. A branch without an entry is already guessed as not taken
@@ -59,8 +59,12 @@ So when the same branch is fetched again before it leaves EX (a loop of one or t
 
 rst clears every valid bit. The loader can change the program while the CPU is in reset, and an entry of the old program would send the new one to a wrong place
 
+JAL
+JAL has an entry like a branch that is always taken. The first time it costs 2 cycles, after that 0
+It could be resolved in ID, without a predictor, for 1 cycle every time. But then the instruction that comes out of IMEM has to be decoded, its immediate built, and the target added and sent to the PC, all in one cycle, and that was the longest path of the core. It also needs an adder of its own
+CoreMark gets slightly faster this way, because most of its JALs run many times
+
 Not in the BTB
-- JAL: always jumps, and ID finds out one cycle after the fetch, so an entry would save 1 cycle and take the place of a branch that saves 2
 - JALR: the target changes (a function returns to whoever called it), so a stored target could be wrong. It would need a comparison in EX and a return address stack to be useful
 
 Resources

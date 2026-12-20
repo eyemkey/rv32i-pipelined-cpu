@@ -3,7 +3,7 @@ output immediate [31:0]
 
 Combinational, ID stage. Builds the sign-extended immediate of the instruction in ID
 Decodes the format from opcode (instruction[6:0]) on its own, it does not take any signal from the Control Generator
-immediate goes to the JAL adder (ID) and into the ID/EX register (alu_src2 mux input 1 and the branch target adder in EX)
+immediate goes to the alu_src2 mux in ID (input 1), and into the ID/EX register for the branch target adder in EX
 
 Formats (i = instruction)
 - I: {{20{i[31]}}, i[31:20]}

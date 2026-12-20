@@ -1,22 +1,25 @@
 input rs1_data [31:0]
 input rs2_data [31:0]
 input alu_op [3:0]
-input is_branch_or_jalr
+input is_branch_or_jump
 input predicted_taken
 output is_target_taken
 output is_mispredicted
 
-Combinational, EX stage. Decides whether a branch or JALR jumps, and whether the Branch Predictor guessed it
-In the core, rs1_data and rs2_data are driven by actual_rs1_data and actual_rs2_data from the Forwarding Unit
+Combinational, EX stage. Decides whether a branch, JAL or JALR jumps, and whether the Branch Predictor guessed it
+In the core, rs1_data and rs2_data are driven by actual_alu_src1 and actual_alu_src2 from the Forwarding Unit. For a branch those are rs1 and rs2
 
 comparison by alu_op, the same codes as in alu.txt:
 - d9 LT, d10 LTU, d11 EQ, d12 NE, d13 GE, d14 GEU: the result of comparing rs1_data with rs2_data
-- every other code: 1. A JALR uses d15 and always jumps
-is_target_taken = is_branch_or_jalr & comparison
-is_mispredicted = is_branch_or_jalr & (comparison != predicted_taken)
-predicted_taken is always 0 for a JALR, because the predictor only knows branches (see branch_predictor.txt). So a JALR always counts as mispredicted, and that is right: fetch went on at pc + 4
+- every other code: 1. A JALR uses d15 and a JAL uses d1, and both always jump
+is_target_taken = is_branch_or_jump & comparison
+is_mispredicted = is_branch_or_jump & (comparison != predicted_taken)
+predicted_taken is always 0 for a JALR, because the predictor only knows branches and JALs (see branch_predictor.txt). So a JALR always counts as mispredicted, and that is right: fetch went on at pc + 4
 
 Why it isn't in the ALU
 This decision is the end of the core's longest path: forwarded operand, comparison, flush, then IMEM and the PC
-The ALU's comparison comes after the alu_src muxes, which a branch doesn't need: it always compares rs1 with rs2
+The ALU's comparison comes after the mux that picks the ALU operation, which a branch doesn't need
 The ALU still does its own comparisons for SLT and SLTU, so this costs a second comparator
+
+One comparator is enough: lt compares rs1 < rs2 after flipping both sign bits for a signed comparison (that moves the negative numbers below the positive ones), and eq compares rs1 == rs2
+LT and LTU are lt, GE and GEU are ~lt, EQ is eq and NE is ~eq

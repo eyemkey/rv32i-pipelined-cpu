@@ -36,3 +36,5 @@ Branches don't use the comparison result: the Branch Unit compares for them (see
 Shifts (SLL, SRL, SRA) use only alu_src2[4:0] as the shift amount. For SRAI the immediate carries 0100000 in bits [11:5], so the upper bits must be ignored
 SRA is arithmetic: $signed(alu_src1) >>> alu_src2[4:0]
 
+LT, LTU, GE and GEU use the subtractor that SUB needs anyway: alu_src1 - alu_src2 with one more bit borrows exactly when alu_src1 < alu_src2 unsigned
+For a signed comparison with different signs, the negative one is smaller

@@ -1,29 +1,38 @@
-input rs1_data [31:0]
+input alu_src1 [31:0]
+input alu_src2 [31:0]
 input rs2_data [31:0]
 input mem_alu_out [31:0]
 input wb_data [31:0]
-input forward_mem [1:0]
-input forward_wb [1:0]
-output actual_rs1_data [31:0]
+input forward_mem [2:0]
+input forward_wb [2:0]
+output actual_alu_src1 [31:0]
+output actual_alu_src2 [31:0]
 output actual_rs2_data [31:0]
 
-Combinational, EX stage. Picks the newest value of each source register for the instruction in EX
-- rs1_data, rs2_data, forward_mem and forward_wb come from the ID/EX register (forward bits are set by the Hazard Unit, see hazard_unit.txt)
+Combinational, EX stage. Picks the newest value of each operand for the instruction in EX
+- alu_src1, alu_src2, rs2_data, forward_mem and forward_wb come from the ID/EX register (forward bits are set by the Hazard Unit, see hazard_unit.txt)
 - mem_alu_out comes from the EX/MEM register (alu_out Delay): the result of the instruction one ahead, now in MEM
 - wb_data comes from the MEM/WB register: the result of the instruction two ahead, now in WB, the same value the register file is writing
 
-actual_rs1_data = forward_mem[1] ? mem_alu_out : forward_wb[1] ? wb_data : rs1_data
+actual_alu_src1 = forward_mem[2] ? mem_alu_out : forward_wb[2] ? wb_data : alu_src1
+actual_alu_src2 = forward_mem[1] ? mem_alu_out : forward_wb[1] ? wb_data : alu_src2
 actual_rs2_data = forward_mem[0] ? mem_alu_out : forward_wb[0] ? wb_data : rs2_data
 forward_mem has priority because the instruction in MEM is newer than the one in WB. The Hazard Unit already never sets both bits for the same operand, so the priority is only a safety net
 
-Consumers: everything in EX that used to take rs1_data / rs2_data
-- actual_rs1_data: alu_src1 mux input 0 and the Branch Unit. Covers ALU operands, branch compares, the JALR base and the load/store address base
-- actual_rs2_data: alu_src2 mux input 0 (R-type operands), the Branch Unit (branch compares) and Store Align (store data)
+Consumers
+- actual_alu_src1: the ALU and the Branch Unit
+- actual_alu_src2: the ALU and the Branch Unit
+- actual_rs2_data: Store Align (store data)
+
+Why three outputs and not two
+ID already picked the ALU's operands: rs1 or pc, and rs2, the immediate or 4 (see core.txt). When the operand isn't a register its forward bits are 0, so the same mux passes it through
+That puts the alu_src muxes in ID and leaves one LUT in front of the ALU: three data inputs and two selects fit in one 6-input LUT
+A store needs the immediate in alu_src2 and rs2 as its data at the same time, so the store data has a mux of its own (32 LUTs). It takes the place of the two alu_src muxes
 
 Why mem_alu_out is enough for the MEM input (no pc_plus_4 or read_data)
 - loads: a load followed directly by a reader stalls, so its forward_mem is thrown away with the bubble. One cycle later the load is in WB and wb_data carries read_data
-- JAL: resolved in ID, the instruction behind it is flushed. The next real instruction reaches EX when the JAL is in WB, so it uses forward_wb, and wb_data carries pc_plus_4
-- JALR: resolved in EX, the two instructions behind it are flushed. The next real instruction is in ID while the JALR is in WB, so the regfile bypass covers it
+- JAL: its link comes from the ALU (see control_generator.txt), so it is in mem_alu_out
+- JALR: always mispredicted, so the two instructions behind it are flushed. The next real instruction is in ID while the JALR is in WB, so the regfile bypass covers it
 - every other instruction that writes rd (LUI, AUIPC, OP, OP-IMM) has its result in alu_out
 
-Timing: the WB mux is in MEM, before the MEM/WB register, so the forwarding path is MEM/WB -> forwarding mux -> alu_src mux -> ALU, or MEM/WB -> forwarding mux -> Branch Unit for branches
+Timing: the WB mux is in MEM, before the MEM/WB register, so the forwarding path is MEM/WB -> forwarding mux -> ALU, or MEM/WB -> forwarding mux -> Branch Unit for branches

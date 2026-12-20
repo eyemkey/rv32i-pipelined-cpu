@@ -3,17 +3,17 @@ Control hazards are handled by flushes, data hazards by forwarding (decided in I
 PC and the IF/ID boundary hold during a stall, every other register loads every cycle
 
 IF/ID
-- IMEM output register: instruction (resets to a NOP, 0x00000013, see imem.txt)
+- IMEM output register: instruction (rst makes it a NOP, 0x00000013, see imem.txt)
 - PC Delay: pc
 - pc_plus_4 register: pc_plus_4
 - predicted_taken, btb_hit, btb_state from the Branch Predictor
 - valid: 1 for every fetched instruction, see Valid
-All of them use (rst | flush_ifid) as their sync rst, see Flushes
+Only valid is cleared by (rst | flush_ifid), see Flushes. The others don't need a reset, because valid = 0 makes the instruction a bubble
 All of them, and PC, use ~stall as their enable, see Load-use stall. rst has priority over the enable
 
 ID/EX
-- data: pc, rs1_data, rs2_data, immediate, rd, pc_plus_4
-- control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb, predicted_taken, btb_hit, btb_state
+- data: pc, alu_src1, alu_src2, rs2_data (store data), immediate (branch target adder), rd, pc_plus_4
+- control: is_branch_or_jump, is_jalr, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb, predicted_taken, btb_hit, btb_state
 - valid
 Uses (rst | flush_idex) as its sync rst, see Flushes and Load-use stall. It has no enable
 
@@ -28,37 +28,33 @@ MEM/WB
 Valid
 valid says whether a stage holds a real instruction (1) or a bubble (0)
 - IF/ID: cleared by (rst | flush_ifid), otherwise loads 1. Holds during a stall
-- ID/EX: cleared by (rst | flush_idex), otherwise copies IF/ID
+- ID/EX: cleared by (rst | flush_idex), otherwise loads 1
 - EX/MEM and MEM/WB: cleared by rst, otherwise copy the stage before
-An instruction retires when MEM/WB.valid is 1. A NOP in the program has valid = 1, a NOP made by a flush has valid = 0
-valid does not gate anything: bubbles are already harmless because their side-effect bits are 0. It exists for the retire trace (Spike comparison) and for performance counts
+An instruction retires when MEM/WB.valid is 1. A NOP in the program has valid = 1, a flushed instruction has valid = 0
+In ID, valid = 0 is the only thing that says the instruction is a bubble: IMEM's output is still the wrong-path instruction. ~id_valid is part of flush_idex, so it can't reach EX
+From EX on, valid does not gate anything: bubbles are harmless because their side-effect bits are 0. There it exists for the retire trace (Spike comparison) and for performance counts
 
 Flushes
-Fetch continues where the Branch Predictor says (see branch_predictor.txt), otherwise at pc + 4. When a JAL, a JALR or a wrong guess resolves, the wrong-path instructions behind it are flushed
-- flush_ifid = is_jal | is_mispredicted
-- flush_idex = is_mispredicted | stall
-A flushed instruction becomes a bubble: a NOP in IF/ID, or cleared side-effect bits in ID/EX (the same bits rst clears, see Reset)
+Fetch continues where the Branch Predictor says (see branch_predictor.txt), otherwise at pc + 4. When a wrong guess or a JALR resolves in EX, the wrong-path instructions behind it are flushed
+- flush_ifid = is_mispredicted
+- flush_idex = is_mispredicted | stall | ~id_valid
+A flushed instruction becomes a bubble: valid = 0 in IF/ID, or cleared side-effect bits in ID/EX (the same bits rst clears, see Reset)
 
-JAL flush (resolved in ID, 1 bubble)
-While the JAL is in ID, PC holds the JAL's address + 4 and IMEM is fetching it, which is the wrong path
-On the next edge:
-- PC loads jal_target_pc (see pc.txt)
-- IF/ID loads a NOP instead of the wrong-path instruction, because is_jal raises flush_ifid
-- the JAL itself moves into ID/EX as usual and later writes pc_plus_4 to rd
-On the cycle after, ID holds the NOP, so is_jal is 0 and the redirect does not repeat
-is_jal is not stored in ID/EX, it is only used in ID
-
-Branch and JALR flush (resolved in EX, 2 bubbles when the guess was wrong, 0 when it was right)
-A branch that was guessed right costs nothing, taken or not: the next instruction was already fetched from the right place
-JALR is treated as a branch that is always taken and always guessed wrong: the Branch Unit never compares for alu_op d15
-While a mispredicted branch or a JALR is in EX, is_mispredicted is high and the instructions in ID and IF are the wrong path
+Branch, JAL and JALR flush (resolved in EX, 2 bubbles when the guess was wrong, 0 when it was right)
+A branch or JAL that was guessed right costs nothing: the next instruction was already fetched from the right place
+JAL is treated as a branch that is always taken: the first time it isn't in the Branch Predictor yet and costs 2 bubbles
+JALR is treated as a branch that is always taken and always guessed wrong
+While is_mispredicted is high, the instructions in ID and IF are the wrong path
 On the next edge:
 - PC loads target_pc (see pc.txt)
 - ID/EX loads a bubble instead of the instruction in ID, because is_mispredicted raises flush_idex
-- IF/ID loads a NOP instead of the instruction in IF, because is_mispredicted raises flush_ifid
-- the branch or JALR itself moves into EX/MEM as usual. A JALR later writes pc_plus_4 to rd
+- IF/ID loads valid = 0 with the instruction in IF, because is_mispredicted raises flush_ifid. One edge later ~id_valid turns it into a bubble in ID/EX
+- the branch or jump itself moves into EX/MEM as usual. A JALR later writes pc_plus_4 to rd, a JAL its ALU result
 No wrong-path instruction has reached EX yet, so none of them can store, write a register or redirect the PC
-A wrong-path JAL is flushed like any other instruction: in ID it becomes a bubble in ID/EX (and sel 11 keeps target_pc), in IF it never reaches ID
+
+Why the flush doesn't reset IMEM
+Resetting IMEM's output to a NOP works too, but the reset and enable pins of its 32 BRAMs are spread over the chip, and is_mispredicted comes at the end of a long path: forwarded operand, then the comparison
+Clearing one flip-flop (valid) does the same job, and its effect is used one cycle later, where there is time
 A wrong-path branch never reaches EX, so it never teaches the Branch Predictor anything
 
 Load-use stall (1 bubble)
@@ -69,11 +65,11 @@ On the next edge:
 - the load moves on to EX/MEM as usual
 On the cycle after, the instruction in ID is checked again: ID/EX holds the bubble and the load is in EX/MEM, so stall is 0 and forward_wb is set
 ID/EX must not hold during a stall: the load would stay in EX, the same match would come up again and the pipeline would stall forever
-A stall never happens in the same cycle as a flush: a stall needs a load in EX, a branch/JALR flush needs a branch or JALR in EX, and a JAL in ID never stalls because uses_rs1 = uses_rs2 = 0. So the priority between rst and the enable only matters for the global rst
+A stall never happens in the same cycle as a flush: a stall needs a load in EX, a flush needs a branch or a jump in EX. So the priority between rst and the enable only matters for the global rst
 
 Reset
 On rst, every control bit that causes a side effect goes to 0:
-- ID/EX: reg_write, is_mem_write, is_branch_or_jalr
+- ID/EX: reg_write, is_mem_write, is_branch_or_jump
 - EX/MEM: reg_write, is_mem_write
 - MEM/WB: reg_write
 valid also goes to 0 in IF/ID, ID/EX, EX/MEM and MEM/WB

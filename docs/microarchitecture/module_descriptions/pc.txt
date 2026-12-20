@@ -10,30 +10,24 @@ On sync rst, pc is set to its configurable default value, 0x8000_0000 (see memor
 In the core, en is driven by ~stall, so PC holds during a load-use stall (see pipeline_registers.txt).
 
 The new value is
-- for JAL: pc + immediate, computed in the ID stage by the JAL adder (pc from PC Delay, immediate from ImmGen). The immediate is already a multiple of 2
-- for a branch that was guessed not taken and is taken: pc + immediate, computed in the EX stage by the branch target adder (branch_target)
+- for a branch that was guessed not taken and is taken, and for a JAL that wasn't guessed: pc + immediate, computed in the EX stage by the branch target adder (branch_target)
 - for a branch that was guessed taken and isn't: its own pc + 4, carried to EX (ex_pc_plus_4)
 - for JALR: (rs1 + immediate) & 0xFFFF_FFFE  (clearing out the LSB). ALU handles the calculations in EX (jalr_target), PC just needs to sample.
-- for an instruction in IF that the Branch Predictor guesses to be a taken branch: predicted_target
+- for an instruction in IF that the Branch Predictor guesses to be a taken branch or a JAL: predicted_target
 - PC + 4: otherwise
 
 The input new_pc will be determined outside of the module, by the PC mux in the IF stage.
 
 PC mux
-4:1, picked by priority, the oldest instruction first
+3:1, picked by priority, the oldest instruction first
 1. is_mispredicted (Branch Unit, EX): target_pc
-2. is_jal (Control Generator, ID): jal_target_pc
-3. predicted_taken (Branch Predictor, IF): predicted_target
-4. otherwise: pc_plus_4
+2. predicted_taken (Branch Predictor, IF): predicted_target
+3. otherwise: pc_plus_4
 
-sel = {is_jal, is_mispredicted}, and input 00 is if_next_pc = predicted_taken ? predicted_target : pc_plus_4
-sel   new_pc
-00    if_next_pc
-01    target_pc
-10    jal_target_pc
-11    target_pc
-
+It is two 2:1 muxes: if_next_pc = predicted_taken ? predicted_target : pc_plus_4, and new_pc = is_mispredicted ? target_pc : if_next_pc
 target_pc is ex_pc_plus_4, branch_target or jalr_target, see core.txt
 
-A mispredicted branch or JALR in EX is older than a JAL in ID, so it wins: the JAL is on the wrong path, and gets flushed (see pipeline_registers.txt)
-A JAL in ID is older than the instruction in IF, so it wins over a guess about that instruction
+Only 17 bits are real
+IMEM is 128 KiB, so pc[31:17] is the same for every instruction (0x4000, see memory_map.txt). In the core, new_pc[31:17] is that constant
+Vivado then removes those 15 flip-flops, the ones in PC Delay, pc_plus_4 and ID/EX, and the upper half of the +4 adder
+A jump out of IMEM would land back inside it. That is a broken program, and an assertion stops the simulation there (see core.txt)
