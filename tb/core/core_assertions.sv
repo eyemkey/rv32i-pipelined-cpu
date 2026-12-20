@@ -31,16 +31,28 @@ module core_assertions
     input wire logic        ex_reg_write,
     input wire logic [ 4:0] ex_rd,
     input wire logic        ex_is_branch_or_jalr,
+    input wire logic        ex_is_jalr,
+    input wire logic        ex_predicted_taken,
     input wire logic        ex_is_load,
     input wire logic        ex_is_mem_write,
     input wire logic [ 1:0] ex_mem_access_size,
     input wire logic [31:0] ex_address,
     input wire logic        is_target_taken,
-    input wire logic [31:0] target_pc
+    input wire logic        is_mispredicted,
+    input wire logic [31:0] branch_target,
+    input wire logic [31:0] jalr_target,
+    input wire logic [31:0] if_predicted_target
 );
 
     logic [31:0] ex_instruction;  // the core doesn't keep it, so the checker does
     always_ff @(posedge clk) ex_instruction <= id_instruction;
+
+    // The same for the guessed target, which the core doesn't need again after the fetch
+    logic [31:0] id_predicted_target, ex_predicted_target;
+    always_ff @(posedge clk) begin
+        if (!stall) id_predicted_target <= if_predicted_target;
+        ex_predicted_target <= id_predicted_target;
+    end
 
     function automatic logic is_legal(input logic [31:0] instruction);
         logic [2:0] funct3;
@@ -98,13 +110,14 @@ module core_assertions
     else $fatal(1, "misaligned word address %h at pc %h", ex_address, ex_pc);
 
     target_aligned :
-    assert property (@(posedge clk) disable iff (rst) is_target_taken |-> target_pc[1:0] == 2'b00)
-    else $fatal(1, "misaligned target %h at pc %h", target_pc, ex_pc);
+    assert property (@(posedge clk) disable iff (rst)
+        is_target_taken |-> (ex_is_jalr ? jalr_target[1:0] : branch_target[1:0]) == 2'b00)
+    else $fatal(1, "misaligned target at pc %h", ex_pc);
 
-    // A JAL in ID is on the right path unless the instruction in EX jumps
+    // A JAL in ID is on the right path unless the instruction in EX was mispredicted
     jal_target_aligned :
     assert property (@(posedge clk) disable iff (rst)
-        (is_jal && !is_target_taken) |-> jal_target_pc[1:0] == 2'b00)
+        (is_jal && !is_mispredicted) |-> jal_target_pc[1:0] == 2'b00)
     else $fatal(1, "misaligned JAL target %h at pc %h", jal_target_pc, id_pc);
 
     // ---- The pipeline control does what the descriptions say. Every cycle ----
@@ -134,9 +147,17 @@ module core_assertions
     assert property (@(posedge clk) disable iff (rst) stall |=> !ex_valid)
     else $fatal(1, "no bubble in EX after a stall");
 
-    taken_flushes_two :
-    assert property (@(posedge clk) disable iff (rst) is_target_taken |=> (!id_valid && !ex_valid))
-    else $fatal(1, "a wrong-path instruction survived a taken branch or JALR");
+    misprediction_flushes_two :
+    assert property (@(posedge clk) disable iff (rst) is_mispredicted |=> (!id_valid && !ex_valid))
+    else $fatal(1, "a wrong-path instruction survived a mispredicted branch or a JALR");
+
+    // EX doesn't compare targets, because a guess can't be about another instruction or another place.
+    // This proves it
+    guess_is_about_this_branch :
+    assert property (@(posedge clk) disable iff (rst)
+        (ex_valid && ex_predicted_taken) |->
+        (ex_is_branch_or_jalr && !ex_is_jalr && ex_predicted_target == branch_target))
+    else $fatal(1, "wrong entry in the BTB for pc %h: target %h", ex_pc, ex_predicted_target);
 
     jal_flushes_one :
     assert property (@(posedge clk) disable iff (rst) is_jal |=> !id_valid)

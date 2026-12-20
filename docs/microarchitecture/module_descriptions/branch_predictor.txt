@@ -3,8 +3,8 @@ input rst
 input pc [31:0]
 output predicted_taken
 output predicted_target [31:0]
-output hit
-output state [1:0]
+output btb_hit
+output btb_state [1:0]
 input update
 input update_pc [31:0]
 input update_target [31:0]
@@ -26,10 +26,11 @@ An entry
 The index is pc[7:2] for 64 entries. pc[1:0] are always 0, and pc[31:17] are the same for every instruction in IMEM (see memory_map.txt)
 
 Lookup, combinational, every cycle
-- hit = valid & tag == pc[16:8]
-- predicted_taken = hit & state[1]
+- btb_hit = valid & tag == pc[16:8]
+- btb_state = state
+- predicted_taken = btb_hit & state[1]
 - predicted_target = {pc[31:17], target, 00}
-- hit and state go through IF/ID and ID/EX with the instruction and come back as update_hit and update_state
+- btb_hit and btb_state go through IF/ID and ID/EX with the instruction and come back as update_hit and update_state
 
 Because index and tag together are the whole address inside IMEM, a hit is always the same branch that was stored, never another instruction. A branch always jumps to the same place, so the stored target is right and EX doesn't have to compare it
 

@@ -9,7 +9,7 @@ module tb_branch_unit;
 
     logic [31:0] rs1_data, rs2_data;
     alu_op_e alu_op;
-    logic is_branch_or_jalr, is_target_taken;
+    logic is_branch_or_jalr, predicted_taken, is_target_taken, is_mispredicted;
 
     branch_unit dut (.*);
 
@@ -35,6 +35,7 @@ module tb_branch_unit;
         rs2_data          = b;
         alu_op            = alu_op_e'(op);
         is_branch_or_jalr = is_jump;
+        predicted_taken   = 1'($urandom);
         #1;
         case (op)
             9:       result = sa < sb;
@@ -47,6 +48,11 @@ module tb_branch_unit;
         endcase
         check($sformatf("op %0d a=%h b=%h jump=%0d", op, a, b, is_jump), 32'(is_target_taken),
               32'(is_jump && result));
+        check(
+            $sformatf(
+            "op %0d a=%h b=%h jump=%0d guess=%0d: mispredicted", op, a, b, is_jump, predicted_taken
+            ), 32'(is_mispredicted), 32'(is_jump && (result != predicted_taken)));
+        if (is_jump) hit($sformatf("guess %0d, result %0d", predicted_taken, result));
         if (!is_jump) hit("not a branch or JALR");
         else if (op >= 9 && op <= 14) hit($sformatf("op %0d %0d", op, result));
         else if (op == 15) hit("JALR");
@@ -59,6 +65,7 @@ module tb_branch_unit;
         end
         declare_bin("not a branch or JALR");
         declare_bin("JALR");
+        for (int i = 0; i < 4; i++) declare_bin($sformatf("guess %0d, result %0d", i / 2, i % 2));
         for (int op = 9; op <= 14; op++) begin
             declare_bin($sformatf("op %0d 0", op));
             declare_bin($sformatf("op %0d 1", op));

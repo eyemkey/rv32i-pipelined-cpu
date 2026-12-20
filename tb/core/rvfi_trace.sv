@@ -24,7 +24,9 @@ module rvfi_trace
     input wire logic [31:0] actual_rs1_data,
     input wire logic [31:0] actual_rs2_data,
     input wire logic        is_target_taken,
-    input wire logic [31:0] target_pc,
+    input wire logic        ex_is_jalr,
+    input wire logic [31:0] branch_target,
+    input wire logic [31:0] jalr_target,
     input wire logic        ex_is_load,
     input wire logic        ex_is_mem_write,
     input wire logic [ 1:0] ex_mem_access_size,
@@ -82,7 +84,7 @@ module rvfi_trace
         ex_trace.pc_rdata = ex_pc;
         ex_trace.pc_wdata = ex_pc_plus_4;
         if (ex_is_jal) ex_trace.pc_wdata = ex_jal_target_pc;
-        if (is_target_taken) ex_trace.pc_wdata = target_pc;
+        if (is_target_taken) ex_trace.pc_wdata = ex_is_jalr ? jalr_target : branch_target;
         if (ex_uses_rs1) begin
             ex_trace.rs1_addr  = ex_rs1;
             ex_trace.rs1_rdata = actual_rs1_data;

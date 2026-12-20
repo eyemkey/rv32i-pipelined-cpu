@@ -25,7 +25,7 @@ module bench_rv32i_core;
     logic measuring = 1'b0;
     longint cycles = 0, total_cycles = 0, max_cycles = 100_000_000;
     longint instructions = 0, stalls = 0, jals = 0, jalrs = 0;
-    longint branches = 0, taken = 0, flushes = 0;
+    longint branches = 0, taken = 0, mispredicts = 0, flushes = 0;
 
     // Everything is counted in EX. An instruction spends exactly one cycle there, and one from a wrong
     // path never gets that far
@@ -38,15 +38,16 @@ module bench_rv32i_core;
                 cycles++;
                 if (dut.ex_valid) instructions++;
                 if (dut.stall) stalls++;
-                if (dut.is_jal && !dut.is_target_taken) jals++;
+                if (dut.is_jal && !dut.is_mispredicted) jals++;
                 if (dut.ex_is_branch_or_jalr) begin
                     if (dut.ex_is_jalr) jalrs++;
                     else begin
                         branches++;
                         if (dut.is_target_taken) taken++;
+                        if (dut.is_mispredicted) mispredicts++;
                     end
                 end
-                if (dut.is_target_taken) flushes++;
+                if (dut.is_mispredicted) flushes++;
             end
             if (io_write && !io_address[2]) $write("%c", io_write_data);
             if (total_cycles == max_cycles)
@@ -69,6 +70,7 @@ module bench_rv32i_core;
         $display("COUNT JALR %0d", jalrs);
         $display("COUNT branches %0d", branches);
         $display("COUNT branches taken %0d", taken);
+        $display("COUNT mispredicts %0d", mispredicts);
         $display("COUNT flushes from EX %0d", flushes);
         $finish;
     end

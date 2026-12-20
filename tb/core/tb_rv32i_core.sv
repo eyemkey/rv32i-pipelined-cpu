@@ -58,6 +58,50 @@ module tb_rv32i_core;
     string        program_name;
     int           log_file = 0;  // with +log, every retired instruction is written here
 
+    // The Branch Predictor, from branch_predictor.txt. An update is seen by lookups in later cycles
+    // only, so updates wait in a queue until the model gets to a lookup that is late enough
+    typedef struct {
+        logic        valid;
+        logic [31:0] pc;
+        string       state;
+    } guess_t;
+    typedef struct {
+        int     cycle;
+        int     place;
+        guess_t entry;
+    } guess_update_t;
+    guess_t        guesses       [64];
+    guess_update_t updates       [ $];
+    string         next_taken    [string] = '{"SNT": "WNT", "WNT": "ST", "WT": "ST", "ST": "ST"};
+    string         next_not_taken[string] = '{"SNT": "SNT", "WNT": "SNT", "WT": "SNT", "ST": "WT"};
+
+    // Returns 1 if the guess for this branch was wrong. The lookup is in its last cycle in IF, the
+    // update in its cycle in EX
+    function automatic logic mispredicted(input logic [31:0] pc, input logic taken,
+                                          input int lookup_cycle, input int ex_cycle);
+        int place;
+        logic hit_entry, guess;
+        guess_t entry;
+        string  old;
+        while (updates.size() != 0 && updates[0].cycle < lookup_cycle) begin
+            guesses[updates[0].place] = updates[0].entry;
+            void'(updates.pop_front());
+        end
+        place     = int'(pc[7:2]);
+        hit_entry = guesses[place].valid && guesses[place].pc == pc;
+        old       = guesses[place].state;
+        guess     = hit_entry && (old == "WT" || old == "ST");
+        entry     = '{valid: 1'b1, pc: pc, state: "WT"};
+        if (hit_entry) begin
+            entry.state = taken ? next_taken[old] : next_not_taken[old];
+            if (taken) hit({"predictor ", old, " taken"});
+            else hit({"predictor ", old, " not taken"});
+        end else if (guesses[place].valid && taken) hit("predictor replaces a branch");
+        if (updates.size() != 0 && updates[$].entry.pc == pc) hit("predictor state one step old");
+        if (hit_entry || taken) updates.push_back('{ex_cycle, place, entry});
+        return guess != taken;
+    endfunction
+
     function automatic logic branch_taken(input logic [2:0] funct3, input logic [31:0] a, b);
         case (funct3)
             3'b000:  return a == b;
@@ -76,6 +120,7 @@ module tb_rv32i_core;
         logic [4:0] rs1, rs2, rd;
         logic uses_rs1, uses_rs2, writes;
         int size, gap;
+        logic stalled, taken;
         string at;
 
         insn = dut.trace.rvfi_insn;
@@ -94,10 +139,9 @@ module tb_rv32i_core;
         // The right instruction, in the right order, after the right number of cycles
         check({at, " is the next pc"}, pc, next_pc);
         check({at, " instruction"}, insn, dut.u_imem.memory[pc[16:2]]);
+        stalled = load_rd != 0 && ((uses_rs1 && rs1 == load_rd) || (uses_rs2 && rs2 == load_rd));
         if (dut.trace.rvfi_order != 0) begin
-            gap = 1 + penalty;
-            if (load_rd != 0 && ((uses_rs1 && rs1 == load_rd) || (uses_rs2 && rs2 == load_rd)))
-                gap++;
+            gap = 1 + penalty + 32'(stalled);
             check({at, " cycles since the previous instruction"}, cycle - last_retire, gap);
         end
         last_retire = cycle;
@@ -154,12 +198,15 @@ module tb_rv32i_core;
                 penalty = 2;
                 hit("JALR");
             end
-            OPCODE_BRANCH:
-            if (branch_taken(funct3, a, b)) begin
-                next_pc = pc + 32'($signed({insn[31], insn[7], insn[30:25], insn[11:8], 1'b0}));
-                penalty = 2;
-                hit($sformatf("branch funct3 %0d taken", funct3));
-            end else hit($sformatf("branch funct3 %0d not taken", funct3));
+            OPCODE_BRANCH: begin
+                taken = branch_taken(funct3, a, b);
+                if (taken)
+                    next_pc = pc + 32'($signed({insn[31], insn[7], insn[30:25], insn[11:8], 1'b0}));
+                if (taken) hit($sformatf("branch funct3 %0d taken", funct3));
+                else hit($sformatf("branch funct3 %0d not taken", funct3));
+                // It retires two cycles after EX. Before EX it was in ID, for two cycles if it stalled
+                if (mispredicted(pc, taken, cycle - 4 - 32'(stalled), cycle - 2)) penalty = 2;
+            end
             default: ;
         endcase
         check({at, " next pc"}, dut.trace.rvfi_pc_wdata, next_pc);
@@ -195,13 +242,13 @@ module tb_rv32i_core;
             if (dut.ex_forward_wb[1]) hit("forward_wb to rs1");
             if (dut.ex_forward_wb[0]) hit("forward_wb to rs2");
         end
-        if (dut.id_valid && !dut.is_target_taken) begin
+        if (dut.id_valid && !dut.is_mispredicted) begin
             if (dut.u_hazard_unit.mem_rs1 && dut.u_hazard_unit.wb_rs1) hit("two producers for rs1");
             if (dut.u_hazard_unit.mem_rs2 && dut.u_hazard_unit.wb_rs2) hit("two producers for rs2");
             if (dut.u_regfile.writes && dut.uses_rs1 && dut.wb_rd == dut.rs1) hit("bypass to rs1");
             if (dut.u_regfile.writes && dut.uses_rs2 && dut.wb_rd == dut.rs2) hit("bypass to rs2");
         end
-        if (dut.is_target_taken && dut.id_valid) begin
+        if (dut.is_mispredicted && dut.id_valid) begin
             if (dut.is_jal) hit("wrong-path JAL");
             if (dut.id_is_mem_write) hit("wrong-path store");
             if (dut.id_is_load) hit("wrong-path load");
@@ -227,6 +274,12 @@ module tb_rv32i_core;
             "wrong-path branch"
         };
         foreach (names[i]) declare_bin(names[i]);
+        declare_bin("predictor replaces a branch");
+        declare_bin("predictor state one step old");
+        foreach (next_taken[s]) begin
+            declare_bin({"predictor ", s, " taken"});
+            declare_bin({"predictor ", s, " not taken"});
+        end
         declare_bin("JAL");
         declare_bin("JALR");
         declare_bin("reset while running");
@@ -280,9 +333,11 @@ module tb_rv32i_core;
         next_pc = RESET_PC;
         penalty = 0;
         load_rd = 5'd0;
-        done    = 1'b0;
-        cycle   = 0;
-        rst     = 1'b0;
+        foreach (guesses[i]) guesses[i].valid = 1'b0;
+        updates.delete();
+        done  = 1'b0;
+        cycle = 0;
+        rst   = 1'b0;
     endtask
 
     task automatic run(input string name);
