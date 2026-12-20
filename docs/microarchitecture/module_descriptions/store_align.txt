@@ -1,5 +1,5 @@
 input rs2_data [31:0]
-input alu_out [1:0]
+input byte_offset [1:0]
 input mem_access_size [1:0]
 input is_mem_write
 output store_data [31:0]
@@ -10,11 +10,11 @@ All inputs are EX-stage copies (from ID/EX or straight from the ALU), because DM
 In the core, rs2_data is driven by actual_rs2_data from the Forwarding Unit, so a store writes the newest value of rs2 (see forwarding_unit.txt)
 
 mem_access_size: 00 = byte, 01 = halfword, 10 = word (same as funct3[1:0] of the store)
-alu_out[1:0] is the byte offset inside the word, it picks the byte lane
+byte_offset is the lowest 2 bits of the store address (alu_out[1:0] in EX). It says which byte of the word the store starts at, 0 to 3
 
 store_data repeats the stored bytes across all lanes, so the data never needs shifting. w_en alone picks the lane:
-- byte (SB):     store_data = {4{rs2_data[7:0]}},  w_en = 4'b0001 << alu_out[1:0]
-- halfword (SH): store_data = {2{rs2_data[15:0]}}, w_en = 4'b0011 << alu_out[1:0]
+- byte (SB):     store_data = {4{rs2_data[7:0]}},  w_en = 4'b0001 << byte_offset
+- halfword (SH): store_data = {2{rs2_data[15:0]}}, w_en = 4'b0011 << byte_offset
 - word (SW):     store_data = rs2_data,            w_en = 4'b1111
 If is_mem_write is low, w_en = 4'b0000
 

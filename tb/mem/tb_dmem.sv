@@ -43,7 +43,7 @@ module tb_dmem;
         repeat (50000) begin
             @(negedge clk);
             if (compare) check($sformatf("read %h", address), read_data_raw, expected);
-            address = {16'h8001, 16'($urandom_range(3) == 0 ? $urandom : $urandom_range(31))};
+            address = {16'h8002, 16'($urandom_range(3) == 0 ? $urandom : $urandom_range(31))};
             if ($urandom_range(50) == 0) address[15:0] = 16'hFFFF;
             if ($urandom_range(20) == 0) address[31:16] = 16'($urandom);  // upper bits are ignored
             d_in = $urandom;

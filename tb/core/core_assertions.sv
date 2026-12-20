@@ -75,13 +75,13 @@ module core_assertions
     else $fatal(1, "illegal instruction %h at pc %h", ex_instruction, ex_pc);
 
     pc_in_imem :
-    assert property (@(posedge clk) disable iff (rst) ex_valid |-> ex_pc[31:16] == 16'h8000)
+    assert property (@(posedge clk) disable iff (rst) ex_valid |-> ex_pc[31:17] == 15'h4000)
     else $fatal(1, "pc %h is outside IMEM", ex_pc);
 
     address_on_the_map :
     assert property (@(posedge clk) disable iff (rst)
         (ex_valid && (ex_is_load || ex_is_mem_write)) |->
-        (ex_alu_out[31:16] == 16'h8001 || ex_alu_out inside {32'h1000_0000, 32'h1000_0004}))
+        (ex_alu_out[31:16] == 16'h8002 || ex_alu_out inside {32'h1000_0000, 32'h1000_0004}))
     else $fatal(1, "address %h at pc %h is outside DMEM and the UART", ex_alu_out, ex_pc);
 
     half_aligned :

@@ -6,7 +6,7 @@ module load_align
     import rv32i_pkg::*;
 (
     input  wire logic [31:0] read_data_raw,
-    input  wire logic [ 1:0] mem_alu_out,
+    input  wire logic [ 1:0] byte_offset,       // address[1:0]: which byte of the word
     input  wire logic [ 1:0] mem_access_size,
     input  wire logic        is_read_unsigned,
     output logic      [31:0] read_data
@@ -14,7 +14,7 @@ module load_align
 
     logic [15:0] shifted;  // a byte or halfword never needs more than 16 bits
 
-    assign shifted = 16'(read_data_raw >> {mem_alu_out, 3'b000});
+    assign shifted = 16'(read_data_raw >> {byte_offset, 3'b000});
 
     always_comb begin
         case (mem_access_size)

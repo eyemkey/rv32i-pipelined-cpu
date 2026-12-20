@@ -96,7 +96,8 @@ module rv32i_core
 
     // Its output register is part of the IF/ID boundary, so the instruction comes out in ID
     imem #(
-        .INIT_FILE(IMEM_INIT_FILE)
+        .INIT_FILE (IMEM_INIT_FILE),
+        .SIZE_BYTES(131072)
     ) u_imem (
         .clk        (clk),
         .rst        (rst | flush_ifid),
@@ -243,7 +244,7 @@ module rv32i_core
 
     store_align u_store_align (
         .rs2_data       (actual_rs2_data),
-        .alu_out        (ex_alu_out[1:0]),
+        .byte_offset    (ex_alu_out[1:0]),
         .mem_access_size(ex_mem_access_size),
         .is_mem_write   (ex_is_mem_write),
         .store_data     (store_data),
@@ -298,7 +299,7 @@ module rv32i_core
 
     load_align u_load_align (
         .read_data_raw   (read_data_raw),
-        .mem_alu_out     (mem_alu_out[1:0]),
+        .byte_offset     (mem_alu_out[1:0]),
         .mem_access_size (mem_mem_access_size),
         .is_read_unsigned(mem_is_read_unsigned),
         .read_data       (mem_read_data)

@@ -7,7 +7,7 @@ PROGRAM_START
     call fib
     CHECK(1, a0, 55)
     la   a1, _stack_top
-    CHECK(2, a1, 0x80020000)
+    CHECK(2, a1, 0x80030000)
     sub  a1, a1, sp         // the stack pointer came back
     CHECK(3, a1, 0)
 PROGRAM_END

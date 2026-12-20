@@ -97,9 +97,9 @@ spike: programs $(BUILD)/rv32i_core/sim
 
 # The official architecture tests are 7 MB, so they aren't copied here. ARCH_TEST is a clone of
 # https://github.com/riscv/riscv-arch-test. The results here used commit
-# 507ed843c2f345105b8cec89ed5a4838a0cc281c. I-jal is left out: it needs 112 KB of instruction memory.
+# 507ed843c2f345105b8cec89ed5a4838a0cc281c.
 ARCH_TEST  ?= ../riscv-arch-test
-ARCH_TESTS := $(filter-out I-jal-00,$(sort $(basename $(notdir $(wildcard $(ARCH_TEST)/tests/rv32i/I/*.S)))))
+ARCH_TESTS := $(sort $(basename $(notdir $(wildcard $(ARCH_TEST)/tests/rv32i/I/*.S))))
 
 $(BUILD)/arch/%/program.elf: $(ARCH_TEST)/tests/rv32i/I/%.S $(wildcard tests/common/*) scripts/elf2mem.py
 	@mkdir -p $(@D)

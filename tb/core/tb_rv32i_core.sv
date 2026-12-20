@@ -13,10 +13,11 @@ module tb_rv32i_core;
     import rv32i_pkg::*;
     import tb_pkg::*;
 
-    localparam int          WORDS      = 16384;
+    localparam int          IMEM_WORDS = 32768;
+    localparam int          DMEM_WORDS = 16384;
     localparam int          MAX_CYCLES = 1000000;
     localparam logic [31:0] RESET_PC   = 32'h8000_0000;
-    localparam logic [31:0] TOHOST     = 32'h8001_0000;
+    localparam logic [31:0] TOHOST     = 32'h8002_0000;
 
     logic clk = 1'b0;
     logic rst = 1'b1;
@@ -43,7 +44,7 @@ module tb_rv32i_core;
 
     logic [31:0] regs[32];
     logic known[32];  // registers aren't reset, so a value counts only after a write
-    logic [7:0] memory[4*WORDS];
+    logic [7:0] memory[4*DMEM_WORDS];
     logic [31:0] next_pc;
     int penalty;  // cycles lost because of the previous instruction alone
     logic [4:0] load_rd;  // the previous instruction's rd if it was a load, otherwise 0
@@ -88,7 +89,7 @@ module tb_rv32i_core;
 
         // The right instruction, in the right order, after the right number of cycles
         check({at, " is the next pc"}, pc, next_pc);
-        check({at, " instruction"}, insn, dut.u_imem.memory[pc[15:2]]);
+        check({at, " instruction"}, insn, dut.u_imem.memory[pc[16:2]]);
         if (dut.trace.rvfi_order != 0) begin
             gap = 1 + penalty;
             if (load_rd != 0 && ((uses_rs1 && rs1 == load_rd) || (uses_rs2 && rs2 == load_rd)))
@@ -255,20 +256,21 @@ module tb_rv32i_core;
 
     // Both memories are filled completely, so nothing is left over from the program before
     task automatic start(input string name);
-        logic [31:0] image[WORDS];
+        logic [31:0] program_image[IMEM_WORDS];
+        logic [31:0] data_image   [DMEM_WORDS];
         @(negedge clk);
         rst = 1'b1;
         repeat (2) @(negedge clk);  // a store already in EX still writes on the first reset edge
         program_name = name;
-        foreach (image[i]) image[i] = 32'b0;
-        $readmemh({folder, "/", name, "/program.mem"}, image);
-        $writememh("program_image.mem", image);
+        foreach (program_image[i]) program_image[i] = 32'b0;
+        $readmemh({folder, "/", name, "/program.mem"}, program_image);
+        $writememh("program_image.mem", program_image);
         $readmemh("program_image.mem", dut.u_imem.memory);
-        foreach (image[i]) image[i] = 32'b0;
-        $readmemh({folder, "/", name, "/data.mem"}, image);
-        $writememh("data_image.mem", image);
+        foreach (data_image[i]) data_image[i] = 32'b0;
+        $readmemh({folder, "/", name, "/data.mem"}, data_image);
+        $writememh("data_image.mem", data_image);
         $readmemh("data_image.mem", dut.u_dmem.memory);
-        foreach (image[i]) for (int b = 0; b < 4; b++) memory[4*i+b] = image[i][8*b+:8];
+        foreach (data_image[i]) for (int b = 0; b < 4; b++) memory[4*i+b] = data_image[i][8*b+:8];
         foreach (known[i]) known[i] = (i == 0);
         regs[0] = 32'b0;
         next_pc = RESET_PC;
