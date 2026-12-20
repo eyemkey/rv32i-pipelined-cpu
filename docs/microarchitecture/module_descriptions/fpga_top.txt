@@ -1,19 +1,39 @@
 input clk_100mhz
 input cpu_resetn
+input load_switch
+input uart_rx
 output uart_tx
 output led
+output led_load_mode
+output led_load_error
 
-The top level for the Nexys A7 board: rv32i_core, uart_tx, and the reset
-The pins are in fpga/nexys_a7.xdc
+Parameters: IMEM_INIT_FILE and DMEM_INIT_FILE (see core.txt), CLKS_PER_BIT (see uart_tx.txt), DEBOUNCE_CLKS (STABLE_CLKS in debounce.txt)
+
+The top level for the Nexys A7 board: rv32i_core, uart_tx, the program loader (uart_rx, loader, debounce), and the reset
+The pins are in fpga/nexys_a7.xdc. uart_rx is the laptop's sending line, uart_tx the one it receives on
 
 Reset
 cpu_resetn is the board's CPU RESET button, 0 while it is pressed
 It can change at any time, so it passes through two flip-flops before the core uses it (a synchronizer). Without them, flip-flops in the core could see the change in different cycles
 Both start at 0 when the FPGA is programmed, so the core also starts in reset
 A reset restarts the program but doesn't restore DMEM (see dmem.txt)
+- rst = the button after the synchronizer. It resets uart_tx, uart_rx and the loader
+- core_rst = rst | load_mode | ~memory_ok, through one flip-flop. It resets the core and led
+core_rst has its own flip-flop because the core's reset reaches the IMEM enable, which is on the longest path
+
+Loading a program, see loader.txt
+load_switch is SW0, the rightmost switch. load_mode is load_switch after debounce
+- SW0 up: the CPU stops and the loader listens
+- SW0 down: the CPU starts from the beginning, if memory_ok is 1
+Nothing on the serial line can stop the CPU while SW0 is down
 
 UART registers, see memory_map.txt
-- uart start = io_write & ~io_address[2], data = io_write_data
 - io_read_data = {31'b0, ready}, for every I/O load
+- uart start = (io_write & ~io_address[2]) | reply_valid, data = reply_valid ? reply_data : io_write_data
+The CPU is in reset when the loader replies, so the two never send at the same time
+uart_tx isn't reset by load_mode, so a byte the program was sending is finished and not cut
 
-led turns on when the first instruction retires after a reset, so a dark LED means the core isn't running
+LEDs
+- led (LD0) turns on when the first instruction retires after a reset, so a dark LED means the core isn't running
+- led_load_mode (LD1) = load_mode
+- led_load_error (LD2) = ~memory_ok: memory holds a broken program, load again

@@ -1,0 +1,15 @@
+input clk
+input in
+output out
+
+Parameter: STABLE_CLKS, how long in must stay the same. 1_000_000 by default: 10 ms at 100 MHz
+
+Cleans up a board switch. out follows in, but only after in has kept its new value for STABLE_CLKS cycles
+Any change back before that starts the wait again
+
+in comes from a switch and can change at any time, so it passes through two flip-flops first (a synchronizer)
+out is 0 when the FPGA is programmed. There is no rst: the reset button must not change what a switch says
+
+Why it is needed
+The contacts of a switch bounce for a few milliseconds, so one flip looks like many
+Without this, flipping the load switch off would start and stop the program several times. Every start can change .data in DMEM, and a reset doesn't restore it (see dmem.txt), so the program could end up running with wrong data

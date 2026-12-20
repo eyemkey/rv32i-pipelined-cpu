@@ -1,0 +1,26 @@
+input clk
+input rst
+input rx
+output data [7:0]
+output valid
+
+Parameter: CLKS_PER_BIT, the clock cycles each bit lasts. 868 by default: 100 MHz / 115200 baud
+
+Receives bytes from a serial line, 8N1: a start bit (0), 8 data bits with bit 0 first, then a stop bit (1)
+valid is 1 for one cycle when a whole byte has arrived. data holds that byte in the same cycle and until the next byte starts
+There is no ready: whoever listens must take the byte in that cycle
+
+rx comes from another chip and can change at any time, so it passes through two flip-flops before anything uses it (a synchronizer)
+
+How it finds the bits
+The line carries no clock, so the start bit's falling edge is the only time reference
+- idle: wait for rx = 0
+- half a bit later, rx must still be 0. If it is 1, it was a glitch and not a start bit: back to idle
+- then sample every CLKS_PER_BIT cycles, which lands in the middle of each data bit and of the stop bit
+- stop bit = 1: the byte is good, valid = 1
+- stop bit = 0: the byte is dropped, and it waits for rx = 1 before it looks for a start bit again. This also covers a break (a line held at 0)
+It is back to idle in the middle of the stop bit, half a bit early, so a sender that is slightly faster than this clock can't outrun it
+
+Sampling in the middle leaves almost half a bit of room on each side. The stop bit is sampled 9.5 bits after the edge, so the two clocks may differ by about 0.5 / 9.5 = 5%. The laptop and the board differ by far less than 1%
+
+Sync rst: idle, valid = 0, a byte that is being received is dropped

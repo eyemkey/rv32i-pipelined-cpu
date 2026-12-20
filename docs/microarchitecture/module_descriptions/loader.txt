@@ -1,0 +1,52 @@
+input clk
+input rst
+input load_mode
+input rx_valid
+input rx_data [7:0]
+output load_w_en
+output load_address [31:0]
+output load_data [31:0]
+output reply_valid
+output reply_data [7:0]
+output memory_ok
+
+Receives a program from the laptop and writes it into IMEM and DMEM, so a new program doesn't need a new bitstream
+The bytes come from uart_rx. scripts/load_program.py is the sender
+In fpga_top the CPU is in reset while load_mode = 1, so nobody else uses the memories
+
+A transfer. Every field is a 32-bit word, least significant byte first
+1. start: the characters RV32 (the word 0x3233_5652)
+2. IMEM words: how many words go to IMEM, 1 to 32768
+3. DMEM words: how many words go to DMEM, 1 to 16384
+4. the IMEM words, written from 0x8000_0000 up
+5. the DMEM words, written from 0x8002_0000 up
+6. CRC-32 of everything between the start word and here (fields 2 to 5), the same CRC as zlib.crc32 in Python
+
+Replies, one character
+- K: the CRC matches, the program is in memory
+- L: a word count is 0 or too big. Nothing was written
+- C: the CRC doesn't match
+After a reply it waits for the next start word, so the laptop can simply send again
+
+Writing
+load_w_en is 1 for one cycle for each word, with load_address and load_data in the same cycle
+Words are written as they arrive, before the CRC is known. There is no room to keep 192 KiB somewhere else first
+So a transfer that breaks leaves a mix of two programs in memory, and memory_ok says so:
+- 1 when the FPGA is programmed, because the bitstream contains a program
+- 0 from the first word written
+- 1 again after a matching CRC
+fpga_top keeps the CPU in reset while memory_ok = 0
+
+Finding the start
+The last 4 bytes are kept in a shift register, and the start word can begin at any byte. So noise before it, or the rest of a broken transfer, is skipped
+If a byte gets lost in the middle, the loader waits for one that never comes. load_mode = 0 or rst brings it back to the start
+
+rst, or load_mode = 0: back to waiting for a start word. memory_ok doesn't change, because neither of them repairs the memory
+
+CRC
+One step per bit: crc = crc[0] ? 0xEDB8_8320 ^ (crc >> 1) : crc >> 1. It starts at 0xFFFF_FFFF and is inverted at the end
+A byte takes 8 cycles after it arrives. uart_rx needs thousands of cycles per byte, so there is time, and it costs one XOR row instead of eight
+Why not just add up the words: a sum can't see two swapped words or a missing zero word. A CRC sees both, and every error burst up to 32 bits
+
+The CRC bytes themselves don't go into the CRC
+uart_rx must leave at least 10 cycles between two bytes

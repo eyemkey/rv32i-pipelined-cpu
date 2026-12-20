@@ -15,6 +15,9 @@ Address bits
 - [31] of a load or store address: 1 = memory, 0 = I/O. One bit is enough, because the UART is the only thing below 0x8000_0000
 Nothing in hardware checks the bits that are not decoded, so an address outside the map silently reaches some word inside it. Simulation assertions catch this (see core.txt).
 
+Loading a program
+The loader writes both memories from outside the CPU, see loader.txt. Bit 17 of its address picks DMEM (1) or IMEM (0)
+
 I/O
 A store to I/O doesn't write DMEM: the decoder keeps DMEM's w_en at 0
 An I/O access happens in MEM, one stage after DMEM samples its inputs. So a load right after a store already sees the new status, and a wrong-path instruction never gets that far

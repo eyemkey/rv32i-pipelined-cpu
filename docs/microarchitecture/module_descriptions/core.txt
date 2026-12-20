@@ -5,6 +5,9 @@ output io_write
 output io_address [31:0]
 output io_write_data [7:0]
 input io_read_data [31:0]
+input load_w_en
+input load_address [31:0]
+input load_data [31:0]
 
 Parameters: IMEM_INIT_FILE and DMEM_INIT_FILE, the files the memories load (program.mem and data.mem by default)
 
@@ -12,6 +15,12 @@ Top level. Connects every module, the pipeline registers (see pipeline_registers
 The module is named rv32i_core
 wb_valid is 1 when an instruction retires. 
 The retire trace is not a port. The testbench attaches it from outside, see rvfi.txt
+
+Load port, see loader.txt. Used only while rst = 1
+- IMEM load_w_en = load_w_en & ~load_address[17]
+- DMEM load_w_en = load_w_en & load_address[17]
+- load_address and load_data go to both
+Bit 17 tells the two memories apart: IMEM starts at 0x8000_0000 and DMEM at 0x8002_0000 (see memory_map.txt)
 
 Names
 A signal that exists in more than one stage carries a stage prefix: if_, id_, ex_, mem_, wb_ (id_pc, ex_pc, ex_rd, mem_rd)
@@ -67,6 +76,7 @@ Checked in EX or later, for valid instructions only. A wrong-path instruction ne
 - the pc of the instruction is inside IMEM and every load or store address is inside DMEM or is one of the two UART registers (see memory_map.txt)
 
 Checked every cycle
+- load_w_en is only high while rst is high
 - stall and flush_ifid are never high together
 - after a taken branch or JALR, ID and EX both hold bubbles
 - after a JAL, ID holds a bubble

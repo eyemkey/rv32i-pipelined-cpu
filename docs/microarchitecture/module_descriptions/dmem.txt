@@ -2,6 +2,9 @@ input clk
 input address [31:0]
 input d_in [31:0]
 input w_en [3:0]
+input load_w_en
+input load_address [31:0]
+input load_data [31:0]
 output read_data_raw [31:0]
 
 Targeting an Artix-100T FPGA on a Digilent Nexys A7 Board.
@@ -15,8 +18,13 @@ w_en[i] high writes d_in[8*i+7:8*i] into byte lane i of the addressed word. w_en
 read_data_raw is the whole aligned word at address[15:2]. Load Align picks the requested bytes out of it
 Read-during-write behavior doesn't matter: a store's read_data_raw is never used
 
+Load port, see loader.txt
+load_w_en = 1 writes the whole word load_data at load_address, with the same word index as address
+It is the BRAM's second port, so it costs no BRAM and adds no mux to address, which comes at the end of the long path through the ALU
+It is only used while the CPU is in reset. The CPU's port and this one must not write the same word in the same cycle
+
 No rst. Resetting the contents would stop Vivado from inferring a BRAM, and read_data_raw is only used when wb_sel selects it, which is cleared by the pipeline register reset
-A reset does not restore the initial contents: stores from before the reset stay. Reprogram the FPGA for a clean run
+A reset does not restore the initial contents: stores from before the reset stay. Load the program again for a clean run (see loader.txt)
 Has a configurable DMEM Size defaulted at 64 KiB
 
 Loads its initial contents (.data, .rodata) from a data.mem file located at the root

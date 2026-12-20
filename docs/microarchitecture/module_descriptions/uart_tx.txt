@@ -12,6 +12,6 @@ Each of the 10 bits lasts CLKS_PER_BIT cycles, so a byte takes 8680 cycles (87 u
 tx is 1 when nothing is being sent
 ready is 1 when it can take a byte. start with ready = 1 loads data on the clock edge, and the start bit appears on tx in the next cycle
 ready goes to 0 in that same next cycle, and back to 1 when the stop bit has lasted its full time
-start with ready = 0 is ignored and the byte is lost, so software must read ready first
+start with ready = 0 is ignored and the byte is lost, so software must read ready first. The loader doesn't have to: it only replies after receiving at least 12 bytes, longer than any byte that was still being sent
 tx comes straight from a flip-flop, so it never glitches
 Sync rst: tx = 1, ready = 1, and a byte that is being sent is dropped
