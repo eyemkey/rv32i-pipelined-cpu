@@ -8,6 +8,7 @@ module rvfi_trace
 (
     input wire logic clk,
     input wire logic rst,
+    input wire logic stall,
 
     // ID
     input wire logic [31:0] id_instruction,
@@ -58,18 +59,19 @@ module rvfi_trace
         logic [31:0] mem_wdata;
     } trace_t;
 
-    // ID/EX
+    // ID/EX, which holds during a stall
     logic [31:0] ex_insn;
     logic [4:0] ex_rs1, ex_rs2;
     logic ex_uses_rs1, ex_uses_rs2;
 
-    always_ff @(posedge clk) begin
-        ex_insn     <= id_instruction;
-        ex_rs1      <= rs1;
-        ex_rs2      <= rs2;
-        ex_uses_rs1 <= uses_rs1;
-        ex_uses_rs2 <= uses_rs2;
-    end
+    always_ff @(posedge clk)
+        if (!stall) begin
+            ex_insn     <= id_instruction;
+            ex_rs1      <= rs1;
+            ex_rs2      <= rs2;
+            ex_uses_rs1 <= uses_rs1;
+            ex_uses_rs2 <= uses_rs2;
+        end
 
     // EX/MEM and MEM/WB
     trace_t ex_trace, mem_trace, wb_trace;

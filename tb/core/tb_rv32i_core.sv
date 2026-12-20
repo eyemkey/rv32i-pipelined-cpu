@@ -52,6 +52,7 @@ module tb_rv32i_core;
     logic [31:0] next_pc;
     int penalty;  // cycles lost because of the previous instruction alone
     logic [4:0] load_rd;  // the previous instruction's rd if it was a load, otherwise 0
+    logic last_stalled;  // the previous instruction waited in EX, and this one right behind it in ID
     int cycle, last_retire;
     logic         done;
     logic  [31:0] tohost;
@@ -190,7 +191,7 @@ module tb_rv32i_core;
         case (opcode)
             OPCODE_JAL: begin
                 next_pc = pc + 32'($signed({insn[31], insn[19:12], insn[20], insn[30:21], 1'b0}));
-                if (mispredicted(pc, 1'b1, cycle - 4, cycle - 2)) begin
+                if (mispredicted(pc, 1'b1, cycle - 4 - 32'(last_stalled), cycle - 2)) begin
                     penalty = 2;
                     hit("JAL not guessed");
                 end else hit("JAL guessed");
@@ -206,8 +207,12 @@ module tb_rv32i_core;
                     next_pc = pc + 32'($signed({insn[31], insn[7], insn[30:25], insn[11:8], 1'b0}));
                 if (taken) hit($sformatf("branch funct3 %0d taken", funct3));
                 else hit($sformatf("branch funct3 %0d not taken", funct3));
-                // It retires two cycles after EX. Before EX it was in ID, for two cycles if it stalled
-                if (mispredicted(pc, taken, cycle - 4 - 32'(stalled), cycle - 2)) penalty = 2;
+                // It retires two cycles after its last cycle in EX, and IF was two cycles before EX. If it
+                // stalled it was in EX for two cycles, and if the one in front did, in ID for two
+                if (mispredicted(
+                        pc, taken, cycle - 4 - 32'(stalled) - 32'(last_stalled), cycle - 2
+                    ))
+                    penalty = 2;
             end
             default: ;
         endcase
@@ -220,7 +225,9 @@ module tb_rv32i_core;
             regs[rd]  = wrote;
             known[rd] = 1'b1;
         end
-        load_rd = (opcode == OPCODE_LOAD) ? rd : 5'd0;
+        load_rd      = (opcode == OPCODE_LOAD) ? rd : 5'd0;
+        // After a wrong guess the next instruction is fetched later, so it never saw that stall
+        last_stalled = stalled && penalty == 0;
     endfunction
 
     // One line for scripts/compare_spike.py
@@ -238,10 +245,15 @@ module tb_rv32i_core;
 
     function automatic void cover_hazards();
         if (dut.stall) begin
-            if (dut.u_hazard_unit.mem_rs1) hit("stall for rs1");
-            if (dut.u_hazard_unit.mem_rs2) hit("stall for rs2");
+            if (dut.ex_forward_mem[2]) hit("stall for rs1");
+            if (dut.ex_forward_mem[0]) hit("stall for rs2");
+            // The other operand comes from WB right now, and has to be there after the stall too
+            if (dut.ex_forward_wb[2]) hit("alu_src1 saved during a stall");
+            if (dut.ex_forward_wb[1]) hit("alu_src2 saved during a stall");
+            if (dut.ex_forward_wb[0] && !dut.ex_forward_wb[1])
+                hit("store data saved during a stall");
         end
-        if (dut.ex_valid) begin
+        if (dut.ex_valid && !dut.stall) begin
             if (dut.ex_forward_mem[2]) hit("forward_mem to rs1");
             if (dut.ex_forward_mem[0]) hit("forward_mem to rs2");
             if (dut.ex_forward_wb[2]) hit("forward_wb to rs1");
@@ -290,6 +302,9 @@ module tb_rv32i_core;
         declare_bin("JAL not guessed");
         declare_bin("link right behind its JAL");
         declare_bin("JALR");
+        declare_bin("alu_src1 saved during a stall");
+        declare_bin("alu_src2 saved during a stall");
+        declare_bin("store data saved during a stall");
         declare_bin("reset while running");
         for (int f = 0; f < 8; f++)
         if (f != 2 && f != 3) begin
@@ -337,10 +352,11 @@ module tb_rv32i_core;
         $readmemh("data_image.mem", dut.u_dmem.memory);
         foreach (data_image[i]) for (int b = 0; b < 4; b++) memory[4*i+b] = data_image[i][8*b+:8];
         foreach (known[i]) known[i] = (i == 0);
-        regs[0] = 32'b0;
-        next_pc = RESET_PC;
-        penalty = 0;
-        load_rd = 5'd0;
+        regs[0]      = 32'b0;
+        next_pc      = RESET_PC;
+        penalty      = 0;
+        load_rd      = 5'd0;
+        last_stalled = 1'b0;
         foreach (guesses[i]) guesses[i].valid = 1'b0;
         updates.delete();
         done  = 1'b0;

@@ -50,7 +50,9 @@ EX stage
 - target_pc = ex_is_jalr ? jalr_target : ex_predicted_taken ? ex_pc_plus_4 : branch_target. It only counts after a wrong guess, so the right place is the one that wasn't guessed. The select is a flip-flop and doesn't wait for the comparison
 - is_target_taken and is_mispredicted come from the Branch Unit, see branch_unit.txt. is_target_taken is only used to teach the Branch Predictor
 - DMEM address = ex_address, d_in comes from Store Align. Store Align also takes ex_address[1:0]
-- ex_is_io = ~ex_address[31], see memory_map.txt
+- ex_is_io = ~actual_alu_src1[31]: the base register's bit 31, not the address's (see memory_map.txt)
+  Both are always the same for a legal address. The immediate moves the base by 2 KiB at most, so a DMEM address (0x8002_0000 to 0x8002_FFFF) has a base between 0x8001_F801 and 0x8003_07FF, and a UART address has one between 0x0FFF_F805 and 0x1000_0804
+  This way DMEM's write enable doesn't wait for the adder's carry to get to bit 31
 - DMEM w_en = 0000 if ex_is_io or stall, otherwise w_en from Store Align
 - The Branch Unit's and the Branch Predictor's is_branch_or_jump is ex_is_branch_or_jump & ~stall: during a stall the operands are wrong, so nothing is decided
 
@@ -78,6 +80,7 @@ Stall and flush
 Simulation assertions (no hardware)
 Checked in EX or later, for valid instructions only, and not during a stall. A wrong-path instruction never gets past ID, so it cannot raise a false failure
 - a halfword load or store has address[0] = 0, a word load or store has address[1:0] = 0
+- the base register of a load or store has the same bit 31 as the address
 - a branch, JAL or JALR that is taken has target[1:0] = 0, and the target is inside IMEM
 - the instruction is a legal RV32I instruction
 - the pc of the instruction is inside IMEM and every load or store address is inside DMEM or is one of the two UART registers (see memory_map.txt)

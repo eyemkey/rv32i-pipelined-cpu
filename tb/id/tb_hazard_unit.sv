@@ -9,7 +9,7 @@ module tb_hazard_unit;
     import tb_pkg::*;
 
     logic [4:0] rs1, rs2, idex_rd, exmem_rd;
-    logic uses_rs1, uses_rs2, idex_is_load, idex_reg_write, exmem_reg_write, stall;
+    logic uses_rs1, uses_rs2, idex_is_load, idex_reg_write, exmem_reg_write, load_use;
     alu_src2_sel_e alu_src2_sel;
     logic [2:0] forward_mem, forward_wb;
 
@@ -35,8 +35,8 @@ module tb_hazard_unit;
             $dumpvars;
         end
         declare_bin("store data forwarded, alu_src2 not");
-        declare_bin("stall on rs1");
-        declare_bin("stall on rs2");
+        declare_bin("load_use on rs1");
+        declare_bin("load_use on rs2");
         declare_bin("rs1 from mem");
         declare_bin("rs1 from wb");
         declare_bin("rs2 from mem");
@@ -67,7 +67,8 @@ module tb_hazard_unit;
             s1 = newest_writer(uses_rs1, rs1);
             s2 = newest_writer(uses_rs2, rs2);
 
-            check("stall", 32'(stall), 32'(idex_is_load && (s1 == FROM_IDEX || s2 == FROM_IDEX)));
+            check("load_use", 32'(load_use),
+                  32'(idex_is_load && (s1 == FROM_IDEX || s2 == FROM_IDEX)));
             // The ALU's second operand only comes from rs2 when nothing else was picked for it
             s_alu2 = (alu_src2_sel == SRC2_RS2) ? s2 : NONE;
             check("forward_mem", 32'(forward_mem), 32'({
@@ -76,8 +77,8 @@ module tb_hazard_unit;
                   s1 == FROM_EXMEM, s_alu2 == FROM_EXMEM, s2 == FROM_EXMEM}));
 
             if (s2 != NONE && s_alu2 == NONE) hit("store data forwarded, alu_src2 not");
-            if (stall && s1 == FROM_IDEX) hit("stall on rs1");
-            if (stall && s2 == FROM_IDEX) hit("stall on rs2");
+            if (load_use && s1 == FROM_IDEX) hit("load_use on rs1");
+            if (load_use && s2 == FROM_IDEX) hit("load_use on rs2");
             if (s1 == FROM_IDEX) hit("rs1 from mem");
             if (s1 == FROM_EXMEM) hit("rs1 from wb");
             if (s2 == FROM_IDEX) hit("rs2 from mem");

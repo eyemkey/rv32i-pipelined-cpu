@@ -27,8 +27,8 @@ module bench_rv32i_core;
     longint instructions = 0, stalls = 0, jals = 0, missed_jals = 0, jalrs = 0;
     longint branches = 0, taken = 0, mispredicts = 0, flushes = 0;
 
-    // Everything is counted in EX. An instruction spends exactly one cycle there, and one from a wrong
-    // path never gets that far
+    // Everything is counted in EX. An instruction runs there for exactly one cycle, after the stall if
+    // it has one, and an instruction from a wrong path never gets that far
     always @(posedge clk)
         if (!rst) begin
             total_cycles++;
@@ -36,9 +36,9 @@ module bench_rv32i_core;
             if (dut.ex_valid && dut.ex_pc == stop_pc) measuring = 1'b0;
             if (measuring) begin
                 cycles++;
-                if (dut.ex_valid) instructions++;
+                if (dut.ex_valid && !dut.stall) instructions++;
                 if (dut.stall) stalls++;
-                if (dut.ex_is_branch_or_jump) begin
+                if (dut.ex_is_branch_or_jump && !dut.stall) begin
                     if (dut.ex_is_jalr) jalrs++;
                     else if (dut.ex_reg_write) begin  // JAL, a branch writes no register
                         jals++;

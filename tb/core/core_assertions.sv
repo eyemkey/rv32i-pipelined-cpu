@@ -35,22 +35,32 @@ module core_assertions
     input wire logic        ex_is_mem_write,
     input wire logic [ 1:0] ex_mem_access_size,
     input wire logic [31:0] ex_address,
+    input wire logic        ex_is_io,
     input wire logic        is_target_taken,
     input wire logic        is_mispredicted,
     input wire logic [31:0] branch_target,
     input wire logic [31:0] jalr_target,
-    input wire logic [31:0] if_predicted_target
+    input wire logic [31:0] if_predicted_target,
+
+    input wire logic    mem_valid,
+    input wire wb_sel_e mem_wb_sel
 );
 
     logic [31:0] ex_instruction;  // the core doesn't keep it, so the checker does
-    always_ff @(posedge clk) ex_instruction <= id_instruction;
+    always_ff @(posedge clk) if (!stall) ex_instruction <= id_instruction;
 
     // The same for the guessed target, which the core doesn't need again after the fetch
     logic [31:0] id_predicted_target, ex_predicted_target;
     always_ff @(posedge clk) begin
-        if (!stall) id_predicted_target <= if_predicted_target;
-        ex_predicted_target <= id_predicted_target;
+        if (!stall) begin
+            id_predicted_target <= if_predicted_target;
+            ex_predicted_target <= id_predicted_target;
+        end
     end
+
+    // An instruction that waits for a load doesn't have its operands yet, so nothing about it counts
+    logic ex_runs;
+    assign ex_runs = ex_valid && !stall;
 
     function automatic logic is_legal(input logic [31:0] instruction);
         logic [2:0] funct3;
@@ -91,19 +101,25 @@ module core_assertions
 
     address_on_the_map :
     assert property (@(posedge clk) disable iff (rst)
-        (ex_valid && (ex_is_load || ex_is_mem_write)) |->
+        (ex_runs && (ex_is_load || ex_is_mem_write)) |->
         (ex_address[31:16] == 16'h8002 || ex_address inside {32'h1000_0000, 32'h1000_0004}))
     else $fatal(1, "address %h at pc %h is outside DMEM and the UART", ex_address, ex_pc);
 
+    // ex_is_io looks at the base register, because the address comes too late
+    base_is_on_the_same_side :
+    assert property (@(posedge clk) disable iff (rst)
+        (ex_runs && (ex_is_load || ex_is_mem_write)) |-> ex_is_io == !ex_address[31])
+    else $fatal(1, "base and address differ in bit 31, address %h at pc %h", ex_address, ex_pc);
+
     half_aligned :
     assert property (@(posedge clk) disable iff (rst)
-        (ex_valid && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_HALF)
+        (ex_runs && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_HALF)
         |-> !ex_address[0])
     else $fatal(1, "misaligned halfword address %h at pc %h", ex_address, ex_pc);
 
     word_aligned :
     assert property (@(posedge clk) disable iff (rst)
-        (ex_valid && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_WORD)
+        (ex_runs && (ex_is_load || ex_is_mem_write) && ex_mem_access_size == SIZE_WORD)
         |-> ex_address[1:0] == 2'b00)
     else $fatal(1, "misaligned word address %h at pc %h", ex_address, ex_pc);
 
@@ -129,7 +145,7 @@ module core_assertions
     assert property (@(posedge clk) disable iff (rst) !(stall && flush_ifid))
     else $fatal(1, "stall and flush_ifid are both high, pc in ID %h", id_pc);
 
-    stall_holds_if_and_id :
+    stall_holds_if_id_and_ex :
     assert property (@(posedge clk) disable iff (rst) stall |=> ($stable(
         if_pc
     ) && $stable(
@@ -138,12 +154,25 @@ module core_assertions
         id_instruction
     ) && $stable(
         id_valid
+    ) && $stable(
+        ex_pc
+    ) && $stable(
+        ex_valid
     )))
-    else $fatal(1, "IF or ID moved during a stall, pc in ID %h", id_pc);
+    else $fatal(1, "IF, ID or EX moved during a stall, pc in EX %h", ex_pc);
 
     stall_sends_bubble :
-    assert property (@(posedge clk) disable iff (rst) stall |=> !ex_valid)
-    else $fatal(1, "no bubble in EX after a stall");
+    assert property (@(posedge clk) disable iff (rst) stall |=> !mem_valid)
+    else $fatal(1, "no bubble in MEM after a stall");
+
+    stall_waits_for_a_load :
+    assert property (@(posedge clk) disable iff (rst)
+        stall |-> (ex_valid && mem_valid && mem_wb_sel == WB_READ_DATA))
+    else $fatal(1, "a stall without a load in MEM, pc in EX %h", ex_pc);
+
+    stall_lasts_one_cycle :
+    assert property (@(posedge clk) disable iff (rst) stall |=> !stall)
+    else $fatal(1, "two stalls in a row, pc in EX %h", ex_pc);
 
     misprediction_flushes_two :
     assert property (@(posedge clk) disable iff (rst) is_mispredicted |=> (!id_valid && !ex_valid))
@@ -156,11 +185,6 @@ module core_assertions
         (ex_valid && ex_predicted_taken) |->
         (ex_is_branch_or_jump && !ex_is_jalr && ex_predicted_target == branch_target))
     else $fatal(1, "wrong entry in the BTB for pc %h: target %h", ex_pc, ex_predicted_target);
-
-    // A bubble in ID still holds the old instruction, so this isn't obvious
-    bubble_never_stalls :
-    assert property (@(posedge clk) disable iff (rst) stall |-> id_valid)
-    else $fatal(1, "a flushed instruction stalled the pipeline, pc in ID %h", id_pc);
 
     bubble_goes_on :
     assert property (@(posedge clk) disable iff (rst) !id_valid |=> !ex_valid)
