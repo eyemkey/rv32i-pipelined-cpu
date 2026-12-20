@@ -41,18 +41,18 @@ module rv32i_core
     // EX
     logic [31:0] ex_pc, ex_pc_plus_4, ex_immediate, ex_rs1_data, ex_rs2_data;
     logic [31:0] actual_rs1_data, actual_rs2_data, alu_src1, alu_src2, ex_alu_out;
-    logic [31:0] branch_target, jalr_target, target_pc, store_data;
+    logic [31:0] branch_target, jalr_target, target_pc, store_data, ex_address;
     logic [4:0] ex_rd;
     logic ex_valid, ex_is_branch_or_jalr, ex_is_jalr, ex_alu_src1_sel, ex_alu_src2_sel;
     logic ex_is_mem_write, ex_is_read_unsigned, ex_reg_write, ex_is_load;
-    logic comparison_true, is_target_taken, ex_is_io;
+    logic is_target_taken, ex_is_io;
     logic [1:0] ex_mem_access_size, ex_forward_mem, ex_forward_wb;
     logic    [3:0] w_en;
     alu_op_e       ex_alu_op;
     wb_sel_e       ex_wb_sel;
 
     // MEM
-    logic [31:0] mem_alu_out, mem_pc_plus_4, read_data_raw, mem_read_data;
+    logic [31:0] mem_alu_out, mem_pc_plus_4, read_data_raw, mem_read_data, mem_wb_data;
     logic [4:0] mem_rd;
     logic mem_valid, mem_is_read_unsigned, mem_reg_write, mem_is_mem_write, mem_is_io;
     logic    [ 7:0] mem_store_byte;
@@ -61,10 +61,9 @@ module rv32i_core
     wb_sel_e        mem_wb_sel;
 
     // WB
-    logic [31:0] wb_alu_out, wb_read_data, wb_pc_plus_4, wb_data;
-    logic    [4:0] wb_rd;
-    logic          wb_reg_write;
-    wb_sel_e       wb_wb_sel;
+    logic [31:0] wb_data;
+    logic [ 4:0] wb_rd;
+    logic        wb_reg_write;
 
     // ---------------------------------------------------------------- Stall and flush
 
@@ -229,36 +228,44 @@ module rv32i_core
     assign alu_src1 = ex_alu_src1_sel ? ex_pc : actual_rs1_data;
     assign alu_src2 = ex_alu_src2_sel ? ex_immediate : actual_rs2_data;
 
+    // sum is rs1 + immediate for loads, stores and JALR. It skips the mux in front of alu_out
     alu u_alu (
-        .alu_src1       (alu_src1),
-        .alu_src2       (alu_src2),
-        .alu_op         (ex_alu_op),
-        .comparison_true(comparison_true),
-        .alu_out        (ex_alu_out)
+        .alu_src1(alu_src1),
+        .alu_src2(alu_src2),
+        .alu_op  (ex_alu_op),
+        .sum     (ex_address),
+        .alu_out (ex_alu_out)
     );
 
-    assign branch_target   = ex_pc + ex_immediate;
-    assign jalr_target     = ex_alu_out;
-    assign target_pc       = ex_is_jalr ? jalr_target : branch_target;
-    assign is_target_taken = ex_is_branch_or_jalr & comparison_true;
+    branch_unit u_branch_unit (
+        .rs1_data         (actual_rs1_data),
+        .rs2_data         (actual_rs2_data),
+        .alu_op           (ex_alu_op),
+        .is_branch_or_jalr(ex_is_branch_or_jalr),
+        .is_target_taken  (is_target_taken)
+    );
+
+    assign branch_target = ex_pc + ex_immediate;
+    assign jalr_target   = {ex_address[31:1], 1'b0};
+    assign target_pc     = ex_is_jalr ? jalr_target : branch_target;
 
     store_align u_store_align (
         .rs2_data       (actual_rs2_data),
-        .byte_offset    (ex_alu_out[1:0]),
+        .byte_offset    (ex_address[1:0]),
         .mem_access_size(ex_mem_access_size),
         .is_mem_write   (ex_is_mem_write),
         .store_data     (store_data),
         .w_en           (w_en)
     );
 
-    assign ex_is_io = ~ex_alu_out[31];
+    assign ex_is_io = ~ex_address[31];
 
-    // Its input register is part of the EX/MEM boundary, so the address comes straight from the ALU
+    // Its input register is part of the EX/MEM boundary, so the address comes straight from the adder
     dmem #(
         .INIT_FILE(DMEM_INIT_FILE)
     ) u_dmem (
         .clk          (clk),
-        .address      (ex_alu_out),
+        .address      (ex_address),
         .d_in         (store_data),
         .w_en         (ex_is_io ? 4'b0000 : w_en),
         .read_data_raw(dmem_read_data)
@@ -305,6 +312,15 @@ module rv32i_core
         .read_data       (mem_read_data)
     );
 
+    // Chosen here and not in WB, so forwarding from WB starts at a flip-flop
+    always_comb begin
+        case (mem_wb_sel)
+            WB_READ_DATA: mem_wb_data = mem_read_data;
+            WB_PC_PLUS_4: mem_wb_data = mem_pc_plus_4;
+            default:      mem_wb_data = mem_alu_out;
+        endcase
+    end
+
     // ---------------------------------------------------------------- MEM/WB
 
     always_ff @(posedge clk) begin
@@ -318,21 +334,8 @@ module rv32i_core
     end
 
     always_ff @(posedge clk) begin
-        wb_rd        <= mem_rd;
-        wb_alu_out   <= mem_alu_out;
-        wb_read_data <= mem_read_data;
-        wb_pc_plus_4 <= mem_pc_plus_4;
-        wb_wb_sel    <= mem_wb_sel;
-    end
-
-    // ---------------------------------------------------------------- WB
-
-    always_comb begin
-        case (wb_wb_sel)
-            WB_READ_DATA: wb_data = wb_read_data;
-            WB_PC_PLUS_4: wb_data = wb_pc_plus_4;
-            default:      wb_data = wb_alu_out;
-        endcase
+        wb_rd   <= mem_rd;
+        wb_data <= mem_wb_data;
     end
 
 endmodule
