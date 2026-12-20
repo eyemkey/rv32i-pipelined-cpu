@@ -77,7 +77,7 @@ module tb_rv32i_core;
     string         next_not_taken[string] = '{"SNT": "SNT", "WNT": "SNT", "WT": "SNT", "ST": "WT"};
 
     // Returns 1 if the guess for this branch or JAL was wrong. The lookup is in its last cycle in IF, the
-    // update in its cycle in EX
+    // update is written one cycle after EX
     function automatic logic mispredicted(input logic [31:0] pc, input logic taken,
                                           input int lookup_cycle, input int ex_cycle);
         int place;
@@ -191,7 +191,7 @@ module tb_rv32i_core;
         case (opcode)
             OPCODE_JAL: begin
                 next_pc = pc + 32'($signed({insn[31], insn[19:12], insn[20], insn[30:21], 1'b0}));
-                if (mispredicted(pc, 1'b1, cycle - 4 - 32'(last_stalled), cycle - 2)) begin
+                if (mispredicted(pc, 1'b1, cycle - 4 - 32'(last_stalled), cycle - 1)) begin
                     penalty = 2;
                     hit("JAL not guessed");
                 end else hit("JAL guessed");
@@ -210,7 +210,7 @@ module tb_rv32i_core;
                 // It retires two cycles after its last cycle in EX, and IF was two cycles before EX. If it
                 // stalled it was in EX for two cycles, and if the one in front did, in ID for two
                 if (mispredicted(
-                        pc, taken, cycle - 4 - 32'(stalled) - 32'(last_stalled), cycle - 2
+                        pc, taken, cycle - 4 - 32'(stalled) - 32'(last_stalled), cycle - 1
                     ))
                     penalty = 2;
             end

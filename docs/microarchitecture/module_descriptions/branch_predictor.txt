@@ -49,15 +49,16 @@ strongly taken       strongly taken          weakly taken
 This is the hysteresis version and not the saturating counter: a wrong guess in a weak state goes straight to the opposite strong state
 One odd branch doesn't change a strong guess, so the last round of a loop costs one wrong guess and not two. Two odd ones in a row do change it
 
-Update, on the clock edge, while the branch is in EX (update = 1 for a conditional branch or a JAL, not for a JALR)
+Update, when the branch is in EX (update = 1 for a conditional branch or a JAL, not for a JALR)
 - update_hit = 1: the entry gets the next state. Tag and target are written again with the same values
 - update_hit = 0 and taken: a new entry, weakly taken. It replaces whatever was there
 - update_hit = 0 and not taken: nothing. A branch without an entry is already guessed as not taken
 
-A lookup in the same cycle as an update still sees the old entry
-So when the same branch is fetched again before it leaves EX (a loop of one or two instructions), the second one uses a state that is one step old. The guess can be worse, never the result
+The update inputs go into flip-flops first, and the entry is written one edge later. So a lookup in the same cycle as update, or in the one after it, still sees the old entry
+When the same branch is fetched again that early (a loop of one to three instructions), the second one uses a state that is one step old. The guess can be worse, never the result
+Why: update_taken comes at the end of the comparison in EX. Without the flip-flops it still had to go through the next state and reach the write enable of every LUT RAM. On CoreMark the extra cycle changes nothing
 
-rst clears every valid bit. The loader can change the program while the CPU is in reset, and an entry of the old program would send the new one to a wrong place
+rst clears every valid bit, and an update that is still in the flip-flops. The loader can change the program while the CPU is in reset, and an entry of the old program would send the new one to a wrong place
 
 JAL
 JAL has an entry like a branch that is always taken. The first time it costs 2 cycles, after that 0
@@ -71,3 +72,4 @@ Resources
 tag, target and state are LUT RAM: written on the clock edge, read in the same cycle. A BRAM reads one cycle later, which is too late to pick the next pc
 One LUT holds 64 bits, so 64 entries is the most that fits without a mux behind the RAM
 valid has to be cleared by rst, which LUT RAM can't do, so it is 64 flip-flops
+The update takes 35 more

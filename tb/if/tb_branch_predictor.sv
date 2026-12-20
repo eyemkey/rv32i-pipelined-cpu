@@ -47,8 +47,6 @@ module tb_branch_predictor;
 
     // One branch leaves EX
     task automatic resolve(input logic [31:0] at, input logic [31:0] target, input logic taken);
-        string        old;
-        logic  [31:0] victim;
         @(negedge clk);
         look(at);
         update = 1'b1;
@@ -60,12 +58,24 @@ module tb_branch_predictor;
         #1 look(at);  // the old entry is still there in the same cycle
         @(negedge clk);
         update = 1'b0;
+        look(at);  // and one cycle later too, because the update is in flip-flops now
+        @(negedge clk);
+        learn(at, target, taken);
+        look(at);
+    endtask
+
+    // What the table must hold after this branch
+    function automatic void learn(input logic [31:0] at, input logic [31:0] target,
+                                  input logic taken);
+        string        old;
+        logic  [31:0] victim;
         if (state_of.exists(at) != 0) begin
             old          = state_of[at];
             state_of[at] = taken ? next_taken[old] : next_not_taken[old];
             if (taken) hit({old, " taken"});
             else hit({old, " not taken"});
         end else if (taken) begin
+            victim = at;
             foreach (state_of[other])
             if (other[7:2] == at[7:2]) begin
                 victim = other;
@@ -77,7 +87,35 @@ module tb_branch_predictor;
             target_of[at] = target;
             hit("new entry");
         end else hit("not taken without an entry");
-        look(at);
+    endfunction
+
+    // One update in every cycle, for branches in different places of the table
+    task automatic burst();
+        logic [31:0] at[8], to[8];
+        logic taken[8], known;
+        logic [5:0] first;
+        first = 6'($urandom);
+        @(negedge clk);
+        foreach (at[i]) begin
+            at[i] = 32'h8000_0000 + 4 * (32'(first + 6'(i)) + 64 * $urandom_range(511));
+            foreach (target_of[other]) if (other == at[i]) at[i] = other;
+            known    = state_of.exists(at[i]) != 0;
+            to[i]    = known ? target_of[at[i]] : 32'h8000_0000 + 4 * $urandom_range(32767);
+            taken[i] = 1'($urandom);
+            look(at[i]);
+            update        = 1'b1;
+            update_pc     = at[i];
+            update_target = to[i];
+            update_taken  = taken[i];
+            update_hit    = btb_hit;
+            update_state  = btb_state;
+            @(negedge clk);
+        end
+        update = 1'b0;
+        @(negedge clk);
+        foreach (at[i]) learn(at[i], to[i], taken[i]);
+        foreach (at[i]) look(at[i]);
+        hit("an update in every cycle");
     endtask
 
     logic [31:0] branches[200], targets[200];
@@ -97,6 +135,8 @@ module tb_branch_predictor;
         declare_bin("same index, other tag");
         declare_bin("update = 0");
         declare_bin("reset");
+        declare_bin("reset throws out a waiting update");
+        declare_bin("an update in every cycle");
 
         {update, update_pc, update_target, update_taken, update_hit, update_state} = '0;
         pc                                                                         = 32'h8000_0000;
@@ -131,10 +171,16 @@ module tb_branch_predictor;
             repeat (5) @(negedge clk);
             foreach (branches[i]) look(branches[i]);
             hit("update = 0");
-            // Reset forgets everything
+            repeat (100) burst();
+            // Reset forgets everything, also the update that is in the flip-flops or just arrives
+            update = 1'b1;
+            @(negedge clk);
             rst = 1'b1;
             @(negedge clk);
-            rst = 1'b0;
+            rst    = 1'b0;
+            update = 1'b0;
+            hit("reset throws out a waiting update");
+            @(negedge clk);
             state_of.delete();
             target_of.delete();
             foreach (branches[i]) look(branches[i]);
