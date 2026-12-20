@@ -21,6 +21,7 @@ Read-during-write behavior doesn't matter: a store's read_data_raw is never used
 Load port, see loader.txt
 load_w_en = 1 writes the whole word load_data at load_address, with the same word index as address
 It is the BRAM's second port, so it costs no BRAM and adds no mux to address, which comes at the end of the long path through the ALU
+Both ports write, so the RTL uses two plain always blocks instead of always_ff, which allows only one block per variable. Vivado 2026.2 can't make a BRAM out of one block with both writes (tried)
 It is only used while the CPU is in reset. The CPU's port and this one must not write the same word in the same cycle
 
 No rst. Resetting the contents would stop Vivado from inferring a BRAM, and read_data_raw is only used when wb_sel selects it, which is cleared by the pipeline register reset

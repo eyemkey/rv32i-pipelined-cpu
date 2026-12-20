@@ -17,7 +17,12 @@ module rv32i_core
     output logic             io_write,
     output logic      [31:0] io_address,
     output logic      [ 7:0] io_write_data,
-    input  wire logic [31:0] io_read_data
+    input  wire logic [31:0] io_read_data,
+
+    // The program loader writes the memories through these while rst is 1, see loader.txt
+    input wire logic        load_w_en,
+    input wire logic [31:0] load_address,
+    input wire logic [31:0] load_data
 );
 
     // ---------------------------------------------------------------- Signals
@@ -98,11 +103,14 @@ module rv32i_core
         .INIT_FILE (IMEM_INIT_FILE),
         .SIZE_BYTES(131072)
     ) u_imem (
-        .clk        (clk),
-        .rst        (rst | flush_ifid),
-        .en         (~stall),
-        .pc         (if_pc),
-        .instruction(id_instruction)
+        .clk         (clk),
+        .rst         (rst | flush_ifid),
+        .en          (~stall),
+        .pc          (if_pc),
+        .load_w_en   (load_w_en & ~load_address[17]),
+        .load_address(load_address),
+        .load_data   (load_data),
+        .instruction (id_instruction)
     );
 
     // ---------------------------------------------------------------- IF/ID
@@ -268,6 +276,9 @@ module rv32i_core
         .address      (ex_address),
         .d_in         (store_data),
         .w_en         (ex_is_io ? 4'b0000 : w_en),
+        .load_w_en    (load_w_en & load_address[17]),
+        .load_address (load_address),
+        .load_data    (load_data),
         .read_data_raw(dmem_read_data)
     );
 
