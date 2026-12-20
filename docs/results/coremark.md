@@ -101,3 +101,5 @@ The predictor costs about 160 LUTs and 60 flip-flops, and the Fmax is the same w
 placement. The limits are older paths: the load-use stall to IMEM's enable, the JAL target to the PC and
 the branch decision to IMEM's reset. The board still runs at 100 MHz, where this is a score of 109
 instead of 93.
+
+The faster versions of the core that came after this, with their scores, are in `fmax.md`.

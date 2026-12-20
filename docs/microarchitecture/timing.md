@@ -1,5 +1,7 @@
 # Timing
 
+This is about the core before the Branch Predictor. What came after it is in `docs/results/fmax.md`.
+
 How the core went from about 106 MHz to 120 MHz without adding a cycle to any instruction.
 
 ## The problem
