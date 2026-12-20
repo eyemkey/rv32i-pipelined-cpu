@@ -75,7 +75,7 @@ module tb_rv32i_core;
     string         next_taken    [string] = '{"SNT": "WNT", "WNT": "ST", "WT": "ST", "ST": "ST"};
     string         next_not_taken[string] = '{"SNT": "SNT", "WNT": "SNT", "WT": "SNT", "ST": "WT"};
 
-    // Returns 1 if the guess for this branch was wrong. The lookup is in its last cycle in IF, the
+    // Returns 1 if the guess for this branch or JAL was wrong. The lookup is in its last cycle in IF, the
     // update in its cycle in EX
     function automatic logic mispredicted(input logic [31:0] pc, input logic taken,
                                           input int lookup_cycle, input int ex_cycle);
@@ -190,8 +190,10 @@ module tb_rv32i_core;
         case (opcode)
             OPCODE_JAL: begin
                 next_pc = pc + 32'($signed({insn[31], insn[19:12], insn[20], insn[30:21], 1'b0}));
-                penalty = 1;
-                hit("JAL");
+                if (mispredicted(pc, 1'b1, cycle - 4, cycle - 2)) begin
+                    penalty = 2;
+                    hit("JAL not guessed");
+                end else hit("JAL guessed");
             end
             OPCODE_JALR: begin
                 next_pc = (a + 32'($signed(insn[31:20]))) & 32'hFFFF_FFFE;
@@ -231,16 +233,20 @@ module tb_rv32i_core;
 
     // ---- Coverage: did the programs really exercise each hazard? ----
 
+    logic link_in_mem;
+    always_ff @(posedge clk) link_in_mem <= dut.ex_valid && dut.trace.ex_insn[6:0] == OPCODE_JAL;
+
     function automatic void cover_hazards();
         if (dut.stall) begin
             if (dut.u_hazard_unit.mem_rs1) hit("stall for rs1");
             if (dut.u_hazard_unit.mem_rs2) hit("stall for rs2");
         end
         if (dut.ex_valid) begin
-            if (dut.ex_forward_mem[1]) hit("forward_mem to rs1");
+            if (dut.ex_forward_mem[2]) hit("forward_mem to rs1");
             if (dut.ex_forward_mem[0]) hit("forward_mem to rs2");
-            if (dut.ex_forward_wb[1]) hit("forward_wb to rs1");
+            if (dut.ex_forward_wb[2]) hit("forward_wb to rs1");
             if (dut.ex_forward_wb[0]) hit("forward_wb to rs2");
+            if (dut.ex_forward_mem[2] && link_in_mem) hit("link right behind its JAL");
         end
         if (dut.id_valid && !dut.is_mispredicted) begin
             if (dut.u_hazard_unit.mem_rs1 && dut.u_hazard_unit.wb_rs1) hit("two producers for rs1");
@@ -249,10 +255,10 @@ module tb_rv32i_core;
             if (dut.u_regfile.writes && dut.uses_rs2 && dut.wb_rd == dut.rs2) hit("bypass to rs2");
         end
         if (dut.is_mispredicted && dut.id_valid) begin
-            if (dut.is_jal) hit("wrong-path JAL");
+            if (dut.id_instruction[6:0] == OPCODE_JAL) hit("wrong-path JAL");
             if (dut.id_is_mem_write) hit("wrong-path store");
             if (dut.id_is_load) hit("wrong-path load");
-            if (dut.id_is_branch_or_jalr) hit("wrong-path branch");
+            if (dut.id_instruction[6:0] == OPCODE_BRANCH) hit("wrong-path branch");
         end
     endfunction
 
@@ -280,7 +286,9 @@ module tb_rv32i_core;
             declare_bin({"predictor ", s, " taken"});
             declare_bin({"predictor ", s, " not taken"});
         end
-        declare_bin("JAL");
+        declare_bin("JAL guessed");
+        declare_bin("JAL not guessed");
+        declare_bin("link right behind its JAL");
         declare_bin("JALR");
         declare_bin("reset while running");
         for (int f = 0; f < 8; f++)

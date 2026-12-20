@@ -24,7 +24,7 @@ module bench_rv32i_core;
     logic [31:0] start_pc, stop_pc;
     logic measuring = 1'b0;
     longint cycles = 0, total_cycles = 0, max_cycles = 100_000_000;
-    longint instructions = 0, stalls = 0, jals = 0, jalrs = 0;
+    longint instructions = 0, stalls = 0, jals = 0, missed_jals = 0, jalrs = 0;
     longint branches = 0, taken = 0, mispredicts = 0, flushes = 0;
 
     // Everything is counted in EX. An instruction spends exactly one cycle there, and one from a wrong
@@ -38,10 +38,12 @@ module bench_rv32i_core;
                 cycles++;
                 if (dut.ex_valid) instructions++;
                 if (dut.stall) stalls++;
-                if (dut.is_jal && !dut.is_mispredicted) jals++;
-                if (dut.ex_is_branch_or_jalr) begin
+                if (dut.ex_is_branch_or_jump) begin
                     if (dut.ex_is_jalr) jalrs++;
-                    else begin
+                    else if (dut.ex_reg_write) begin  // JAL, a branch writes no register
+                        jals++;
+                        if (dut.is_mispredicted) missed_jals++;
+                    end else begin
                         branches++;
                         if (dut.is_target_taken) taken++;
                         if (dut.is_mispredicted) mispredicts++;
@@ -67,6 +69,7 @@ module bench_rv32i_core;
         $display("COUNT instructions %0d", instructions);
         $display("COUNT load-use stalls %0d", stalls);
         $display("COUNT JAL %0d", jals);
+        $display("COUNT JAL not guessed %0d", missed_jals);
         $display("COUNT JALR %0d", jalrs);
         $display("COUNT branches %0d", branches);
         $display("COUNT branches taken %0d", taken);

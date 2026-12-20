@@ -9,11 +9,10 @@ module tb_control_generator;
     import tb_pkg::*;
 
     typedef struct packed {
-        logic       is_jal;
-        logic       is_branch_or_jalr;
+        logic       is_branch_or_jump;
         logic       is_jalr;
         logic       alu_src1_sel;
-        logic       alu_src2_sel;
+        logic [1:0] alu_src2_sel;
         logic [3:0] alu_op;
         logic       is_mem_write;
         logic [1:0] mem_access_size;
@@ -25,18 +24,18 @@ module tb_control_generator;
         logic       uses_rs2;
     } controls_t;
 
-    logic      [31:0] instruction;
-    controls_t        got;
-    alu_op_e          alu_op;
-    wb_sel_e          wb_sel;
+    logic          [31:0] instruction;
+    controls_t            got;
+    alu_op_e              alu_op;
+    wb_sel_e              wb_sel;
+    alu_src2_sel_e        alu_src2_sel;
 
     control_generator dut (
         .instruction      (instruction),
-        .is_jal           (got.is_jal),
-        .is_branch_or_jalr(got.is_branch_or_jalr),
+        .is_branch_or_jump(got.is_branch_or_jump),
         .is_jalr          (got.is_jalr),
         .alu_src1_sel     (got.alu_src1_sel),
-        .alu_src2_sel     (got.alu_src2_sel),
+        .alu_src2_sel     (alu_src2_sel),
         .alu_op           (alu_op),
         .is_mem_write     (got.is_mem_write),
         .mem_access_size  (got.mem_access_size),
@@ -47,29 +46,30 @@ module tb_control_generator;
         .uses_rs1         (got.uses_rs1),
         .uses_rs2         (got.uses_rs2)
     );
-    assign got.alu_op = alu_op;
-    assign got.wb_sel = wb_sel;
+    assign got.alu_op       = alu_op;
+    assign got.wb_sel       = wb_sel;
+    assign got.alu_src2_sel = alu_src2_sel;
 
-    //                          jal b/j jalr s1 s2 alu    mw size  uns wb    rw ld r1 r2
-    localparam controls_t LUI   = {5'b0_0_0_0_1, 4'd0, 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_0_0};
-    localparam controls_t AUIPC = {5'b0_0_0_1_1, 4'd1, 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_0_0};
-    localparam controls_t JAL   = {5'b1_0_0_0_0, 4'd0, 1'b0, 2'd0, 1'b0, 2'd2, 4'b1_0_0_0};
-    localparam controls_t JALR  = {5'b0_1_1_0_1, 4'd15, 1'b0, 2'd0, 1'b0, 2'd2, 4'b1_0_1_0};
+    //                          b/j jalr s1 s2 alu     mw size  uns wb    rw ld r1 r2
+    localparam controls_t LUI   = {5'b0_0_0_01, 4'd0, 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_0_0};
+    localparam controls_t AUIPC = {5'b0_0_1_01, 4'd1, 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_0_0};
+    localparam controls_t JAL   = {5'b1_0_1_10, 4'd1, 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_0_0};
+    localparam controls_t JALR  = {5'b1_1_0_01, 4'd15, 1'b0, 2'd0, 1'b0, 2'd2, 4'b1_0_1_0};
 
     function automatic controls_t branch(input int op);
-        return {5'b0_1_0_0_0, 4'(op), 1'b0, 2'd0, 1'b0, 2'd0, 4'b0_0_1_1};
+        return {5'b1_0_0_00, 4'(op), 1'b0, 2'd0, 1'b0, 2'd0, 4'b0_0_1_1};
     endfunction
     function automatic controls_t load(input logic [1:0] size, input logic is_unsigned);
-        return {5'b0_0_0_0_1, 4'd1, 1'b0, size, is_unsigned, 2'd1, 4'b1_1_1_0};
+        return {5'b0_0_0_01, 4'd1, 1'b0, size, is_unsigned, 2'd1, 4'b1_1_1_0};
     endfunction
     function automatic controls_t store(input logic [1:0] size);
-        return {5'b0_0_0_0_1, 4'd1, 1'b1, size, 1'b0, 2'd0, 4'b0_0_1_1};
+        return {5'b0_0_0_01, 4'd1, 1'b1, size, 1'b0, 2'd0, 4'b0_0_1_1};
     endfunction
     function automatic controls_t op_imm(input int op);
-        return {5'b0_0_0_0_1, 4'(op), 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_1_0};
+        return {5'b0_0_0_01, 4'(op), 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_1_0};
     endfunction
     function automatic controls_t op_reg(input int op);
-        return {5'b0_0_0_0_0, 4'(op), 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_1_1};
+        return {5'b0_0_0_00, 4'(op), 1'b0, 2'd0, 1'b0, 2'd0, 4'b1_0_1_1};
     endfunction
 
     // Returns the row name, or "illegal"

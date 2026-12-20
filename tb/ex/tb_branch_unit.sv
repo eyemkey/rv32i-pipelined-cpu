@@ -9,7 +9,7 @@ module tb_branch_unit;
 
     logic [31:0] rs1_data, rs2_data;
     alu_op_e alu_op;
-    logic is_branch_or_jalr, predicted_taken, is_target_taken, is_mispredicted;
+    logic is_branch_or_jump, predicted_taken, is_target_taken, is_mispredicted;
 
     branch_unit dut (.*);
 
@@ -34,7 +34,7 @@ module tb_branch_unit;
         rs1_data          = a;
         rs2_data          = b;
         alu_op            = alu_op_e'(op);
-        is_branch_or_jalr = is_jump;
+        is_branch_or_jump = is_jump;
         predicted_taken   = 1'($urandom);
         #1;
         case (op)

@@ -15,13 +15,11 @@ module rvfi_trace
     input wire logic [ 4:0] rs2,
     input wire logic        uses_rs1,
     input wire logic        uses_rs2,
-    input wire logic        is_jal,
-    input wire logic [31:0] jal_target_pc,
 
     // EX
     input wire logic [31:0] ex_pc,
     input wire logic [31:0] ex_pc_plus_4,
-    input wire logic [31:0] actual_rs1_data,
+    input wire logic [31:0] actual_alu_src1,
     input wire logic [31:0] actual_rs2_data,
     input wire logic        is_target_taken,
     input wire logic        ex_is_jalr,
@@ -61,18 +59,16 @@ module rvfi_trace
     } trace_t;
 
     // ID/EX
-    logic [31:0] ex_insn, ex_jal_target_pc;
+    logic [31:0] ex_insn;
     logic [4:0] ex_rs1, ex_rs2;
-    logic ex_uses_rs1, ex_uses_rs2, ex_is_jal;
+    logic ex_uses_rs1, ex_uses_rs2;
 
     always_ff @(posedge clk) begin
-        ex_insn          <= id_instruction;
-        ex_rs1           <= rs1;
-        ex_rs2           <= rs2;
-        ex_uses_rs1      <= uses_rs1;
-        ex_uses_rs2      <= uses_rs2;
-        ex_is_jal        <= is_jal;
-        ex_jal_target_pc <= jal_target_pc;
+        ex_insn     <= id_instruction;
+        ex_rs1      <= rs1;
+        ex_rs2      <= rs2;
+        ex_uses_rs1 <= uses_rs1;
+        ex_uses_rs2 <= uses_rs2;
     end
 
     // EX/MEM and MEM/WB
@@ -83,11 +79,10 @@ module rvfi_trace
         ex_trace.insn     = ex_insn;
         ex_trace.pc_rdata = ex_pc;
         ex_trace.pc_wdata = ex_pc_plus_4;
-        if (ex_is_jal) ex_trace.pc_wdata = ex_jal_target_pc;
         if (is_target_taken) ex_trace.pc_wdata = ex_is_jalr ? jalr_target : branch_target;
         if (ex_uses_rs1) begin
             ex_trace.rs1_addr  = ex_rs1;
-            ex_trace.rs1_rdata = actual_rs1_data;
+            ex_trace.rs1_rdata = actual_alu_src1;
         end
         if (ex_uses_rs2) begin
             ex_trace.rs2_addr  = ex_rs2;

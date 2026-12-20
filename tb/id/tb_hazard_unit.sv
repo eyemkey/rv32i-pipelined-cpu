@@ -5,11 +5,13 @@
 // the newest older instruction that writes it, and from that decides where the value comes from.
 // Registers come from a small set, so matches are common.
 module tb_hazard_unit;
+    import rv32i_pkg::*;
     import tb_pkg::*;
 
     logic [4:0] rs1, rs2, idex_rd, exmem_rd;
     logic uses_rs1, uses_rs2, idex_is_load, idex_reg_write, exmem_reg_write, stall;
-    logic [1:0] forward_mem, forward_wb;
+    alu_src2_sel_e alu_src2_sel;
+    logic [2:0] forward_mem, forward_wb;
 
     hazard_unit dut (.*);
 
@@ -27,11 +29,12 @@ module tb_hazard_unit;
     endfunction
 
     initial begin
-        source_e s1, s2;
+        source_e s1, s2, s_alu2;
         if ($test$plusargs("trace")) begin
             $dumpfile("waves.vcd");
             $dumpvars;
         end
+        declare_bin("store data forwarded, alu_src2 not");
         declare_bin("stall on rs1");
         declare_bin("stall on rs2");
         declare_bin("rs1 from mem");
@@ -59,14 +62,20 @@ module tb_hazard_unit;
                 exmem_rd = 5'($urandom);
             end
             {uses_rs1, uses_rs2, idex_is_load, idex_reg_write, exmem_reg_write} = 5'($urandom);
+            alu_src2_sel = alu_src2_sel_e'($urandom_range(2));
             #1;
             s1 = newest_writer(uses_rs1, rs1);
             s2 = newest_writer(uses_rs2, rs2);
 
             check("stall", 32'(stall), 32'(idex_is_load && (s1 == FROM_IDEX || s2 == FROM_IDEX)));
-            check("forward_mem", 32'(forward_mem), 32'({s1 == FROM_IDEX, s2 == FROM_IDEX}));
-            check("forward_wb", 32'(forward_wb), 32'({s1 == FROM_EXMEM, s2 == FROM_EXMEM}));
+            // The ALU's second operand only comes from rs2 when nothing else was picked for it
+            s_alu2 = (alu_src2_sel == SRC2_RS2) ? s2 : NONE;
+            check("forward_mem", 32'(forward_mem), 32'({
+                  s1 == FROM_IDEX, s_alu2 == FROM_IDEX, s2 == FROM_IDEX}));
+            check("forward_wb", 32'(forward_wb), 32'({
+                  s1 == FROM_EXMEM, s_alu2 == FROM_EXMEM, s2 == FROM_EXMEM}));
 
+            if (s2 != NONE && s_alu2 == NONE) hit("store data forwarded, alu_src2 not");
             if (stall && s1 == FROM_IDEX) hit("stall on rs1");
             if (stall && s2 == FROM_IDEX) hit("stall on rs2");
             if (s1 == FROM_IDEX) hit("rs1 from mem");

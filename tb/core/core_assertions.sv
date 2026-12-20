@@ -21,8 +21,6 @@ module core_assertions
     input wire logic [31:0] id_pc,
     input wire logic [31:0] id_instruction,
     input wire logic        id_valid,
-    input wire logic        is_jal,
-    input wire logic [31:0] jal_target_pc,
     input wire logic        stall,
     input wire logic        flush_ifid,
 
@@ -30,7 +28,7 @@ module core_assertions
     input wire logic        ex_valid,
     input wire logic        ex_reg_write,
     input wire logic [ 4:0] ex_rd,
-    input wire logic        ex_is_branch_or_jalr,
+    input wire logic        ex_is_branch_or_jump,
     input wire logic        ex_is_jalr,
     input wire logic        ex_predicted_taken,
     input wire logic        ex_is_load,
@@ -114,11 +112,11 @@ module core_assertions
         is_target_taken |-> (ex_is_jalr ? jalr_target[1:0] : branch_target[1:0]) == 2'b00)
     else $fatal(1, "misaligned target at pc %h", ex_pc);
 
-    // A JAL in ID is on the right path unless the instruction in EX was mispredicted
-    jal_target_aligned :
+    // The PC only keeps 17 bits, so a jump out of IMEM would come back in at the wrong place
+    target_in_imem :
     assert property (@(posedge clk) disable iff (rst)
-        (is_jal && !is_mispredicted) |-> jal_target_pc[1:0] == 2'b00)
-    else $fatal(1, "misaligned JAL target %h at pc %h", jal_target_pc, id_pc);
+        is_target_taken |-> (ex_is_jalr ? jalr_target[31:17] : branch_target[31:17]) == 15'h4000)
+    else $fatal(1, "the jump at pc %h leaves IMEM", ex_pc);
 
     // ---- The pipeline control does what the descriptions say. Every cycle ----
 
@@ -156,16 +154,21 @@ module core_assertions
     guess_is_about_this_branch :
     assert property (@(posedge clk) disable iff (rst)
         (ex_valid && ex_predicted_taken) |->
-        (ex_is_branch_or_jalr && !ex_is_jalr && ex_predicted_target == branch_target))
+        (ex_is_branch_or_jump && !ex_is_jalr && ex_predicted_target == branch_target))
     else $fatal(1, "wrong entry in the BTB for pc %h: target %h", ex_pc, ex_predicted_target);
 
-    jal_flushes_one :
-    assert property (@(posedge clk) disable iff (rst) is_jal |=> !id_valid)
-    else $fatal(1, "a wrong-path instruction survived a JAL");
+    // A bubble in ID still holds the old instruction, so this isn't obvious
+    bubble_never_stalls :
+    assert property (@(posedge clk) disable iff (rst) stall |-> id_valid)
+    else $fatal(1, "a flushed instruction stalled the pipeline, pc in ID %h", id_pc);
+
+    bubble_goes_on :
+    assert property (@(posedge clk) disable iff (rst) !id_valid |=> !ex_valid)
+    else $fatal(1, "a flushed instruction got into EX");
 
     bubble_is_harmless :
     assert property (@(posedge clk) disable iff (rst)
-        !ex_valid |-> (!(ex_reg_write && ex_rd != 5'd0) && !ex_is_mem_write && !ex_is_branch_or_jalr))
+        !ex_valid |-> (!(ex_reg_write && ex_rd != 5'd0) && !ex_is_mem_write && !ex_is_branch_or_jump))
     else $fatal(1, "a bubble in EX could change something");
 
 endmodule
