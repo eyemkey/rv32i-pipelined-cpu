@@ -5,6 +5,7 @@
 # make wave-rv32i_core PROGRAM=load_use    the same for one program on the core
 # make spike           run every program on the core and on Spike, compare each instruction
 # make arch-test ARCH_TEST=folder    the same for the official architecture tests, see below
+# make load PROGRAM=fpga_hello    send a program to the board over USB, no new bitstream (SW0 up first)
 # make bitstream       build build/fpga/hello.bit for the Nexys A7 (needs Vivado on the PATH)
 # make random          the same for new random programs (COUNT=1000 FIRST=1 sets how many and which)
 
@@ -28,7 +29,7 @@ CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs spike random arch-test bitstream
+.PHONY: lint test programs spike random arch-test bitstream load
 .SECONDARY:
 
 lint:
@@ -76,6 +77,18 @@ $(BUILD)/programs/fpga_%/program.elf: tests/fpga/%.c tests/fpga/uart.h $(wildcar
 	@python3 scripts/elf2mem.py $@ $(@D)
 
 test-fpga_top wave-fpga_top test: $(FPGA_PROGRAMS)
+
+# What load_program.py sends, saved to a file. tb_fpga_load plays it into the uart_rx pin
+FPGA_PACKETS := $(FPGA_PROGRAMS:%/program.elf=%/packet.mem)
+$(BUILD)/programs/%/packet.mem: $(BUILD)/programs/%/program.elf scripts/load_program.py
+	@python3 scripts/load_program.py $(@D) --save $(@D)/packet.bin
+	@od -An -v -tx1 $(@D)/packet.bin > $@
+
+test-fpga_load wave-fpga_load test: $(FPGA_PACKETS)
+
+PORT := /dev/ttyUSB1
+load: $(BUILD)/programs/$(PROGRAM)/program.elf
+	@python3 scripts/load_program.py $(BUILD)/programs/$(PROGRAM) --port $(PORT)
 
 bitstream: $(BUILD)/programs/fpga_hello/program.elf
 	@mkdir -p $(BUILD)/fpga

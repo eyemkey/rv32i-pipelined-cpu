@@ -15,6 +15,11 @@ module tb_fpga_top;
     logic cpu_resetn = 1'b0;
     logic uart_tx, led;
 
+    // SW0 stays down and nothing is sent here. tb_fpga_load tests loading a program
+    logic load_switch = 1'b0;
+    logic uart_rx = 1'b1;
+    logic led_load_mode, led_load_error;
+
     fpga_top #(
         .IMEM_INIT_FILE("../programs/fpga_hello/program.mem"),
         .DMEM_INIT_FILE("../programs/fpga_hello/data.mem")
@@ -28,10 +33,14 @@ module tb_fpga_top;
         .IMEM_INIT_FILE("../programs/fpga_io_check/program.mem"),
         .DMEM_INIT_FILE("../programs/fpga_io_check/data.mem")
     ) dut_io (
-        .clk_100mhz(clk_100mhz),
-        .cpu_resetn(cpu_resetn),
-        .uart_tx   (io_uart_tx),
-        .led       (io_led)
+        .clk_100mhz    (clk_100mhz),
+        .cpu_resetn    (cpu_resetn),
+        .load_switch   (load_switch),
+        .uart_rx       (uart_rx),
+        .uart_tx       (io_uart_tx),
+        .led           (io_led),
+        .led_load_mode (),
+        .led_load_error()
     );
 
     bind rv32i_core core_assertions assertions (.*);

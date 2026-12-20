@@ -15,6 +15,7 @@ module core_assertions
 (
     input wire logic clk,
     input wire logic rst,
+    input wire logic load_w_en,
 
     input wire logic [31:0] if_pc,
     input wire logic [31:0] id_pc,
@@ -107,6 +108,11 @@ module core_assertions
     else $fatal(1, "misaligned JAL target %h at pc %h", jal_target_pc, id_pc);
 
     // ---- The pipeline control does what the descriptions say. Every cycle ----
+
+    // No disable iff here, because rst is what it checks
+    load_only_in_reset :
+    assert property (@(posedge clk) load_w_en |-> rst)
+    else $fatal(1, "the loader wrote a memory while the CPU was running");
 
     stall_never_meets_flush :
     assert property (@(posedge clk) disable iff (rst) !(stall && flush_ifid))

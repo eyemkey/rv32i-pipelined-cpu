@@ -25,6 +25,10 @@ module tb_rv32i_core;
     logic [31:0] io_address, io_read_data;
     logic [7:0] io_write_data;
 
+    // The programs go straight into the memories here. tb_fpga_load tests the load port
+    logic load_w_en = 1'b0;
+    logic [31:0] load_address = 32'b0, load_data = 32'b0;
+
     rv32i_core #(
         .IMEM_INIT_FILE(""),
         .DMEM_INIT_FILE("")
