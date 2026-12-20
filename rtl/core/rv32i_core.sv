@@ -31,7 +31,9 @@ module rv32i_core
     logic stall, flush_ifid, flush_idex;
 
     // IF
-    logic [31:0] if_pc, if_pc_plus_4, new_pc;
+    logic [31:0] if_pc, if_pc_plus_4, if_next_pc, new_pc, if_predicted_target;
+    logic if_predicted_taken, if_btb_hit;
+    logic [1:0] if_btb_state;
 
     // ID
     logic [31:0] id_instruction, id_pc, id_pc_plus_4, id_immediate, jal_target_pc;
@@ -39,7 +41,8 @@ module rv32i_core
     logic [4:0] rs1, rs2, id_rd;
     logic id_valid, is_jal, id_is_branch_or_jalr, id_is_jalr, id_alu_src1_sel, id_alu_src2_sel;
     logic id_is_mem_write, id_is_read_unsigned, id_reg_write, id_is_load, uses_rs1, uses_rs2;
-    logic [1:0] id_mem_access_size, id_forward_mem, id_forward_wb;
+    logic id_predicted_taken, id_btb_hit;
+    logic [1:0] id_mem_access_size, id_forward_mem, id_forward_wb, id_btb_state;
     alu_op_e id_alu_op;
     wb_sel_e id_wb_sel;
 
@@ -50,8 +53,8 @@ module rv32i_core
     logic [4:0] ex_rd;
     logic ex_valid, ex_is_branch_or_jalr, ex_is_jalr, ex_alu_src1_sel, ex_alu_src2_sel;
     logic ex_is_mem_write, ex_is_read_unsigned, ex_reg_write, ex_is_load;
-    logic is_target_taken, ex_is_io;
-    logic [1:0] ex_mem_access_size, ex_forward_mem, ex_forward_wb;
+    logic is_target_taken, is_mispredicted, ex_is_io, ex_predicted_taken, ex_btb_hit;
+    logic [1:0] ex_mem_access_size, ex_forward_mem, ex_forward_wb, ex_btb_state;
     logic    [3:0] w_en;
     alu_op_e       ex_alu_op;
     wb_sel_e       ex_wb_sel;
@@ -72,19 +75,38 @@ module rv32i_core
 
     // ---------------------------------------------------------------- Stall and flush
 
-    assign flush_ifid = is_jal | is_target_taken;
-    assign flush_idex = is_target_taken | stall;
+    assign flush_ifid = is_jal | is_mispredicted;
+    assign flush_idex = is_mispredicted | stall;
 
     // ---------------------------------------------------------------- IF
 
     assign if_pc_plus_4 = if_pc + 32'd4;
 
-    // A jump in EX is older than a JAL in ID, so it wins
+    // Guesses from the pc alone, one cycle before the instruction is known. A branch in EX teaches it
+    branch_predictor u_branch_predictor (
+        .clk             (clk),
+        .rst             (rst),
+        .pc              (if_pc),
+        .predicted_taken (if_predicted_taken),
+        .predicted_target(if_predicted_target),
+        .btb_hit         (if_btb_hit),
+        .btb_state       (if_btb_state),
+        .update          (ex_is_branch_or_jalr & ~ex_is_jalr),
+        .update_pc       (ex_pc),
+        .update_target   (branch_target),
+        .update_taken    (is_target_taken),
+        .update_hit      (ex_btb_hit),
+        .update_state    (ex_btb_state)
+    );
+
+    assign if_next_pc = if_predicted_taken ? if_predicted_target : if_pc_plus_4;
+
+    // The oldest instruction wins: a wrong guess in EX, then a JAL in ID, then the guess in IF
     always_comb begin
         case ({
-            is_jal, is_target_taken
+            is_jal, is_mispredicted
         })
-            2'b00:   new_pc = if_pc_plus_4;
+            2'b00:   new_pc = if_next_pc;
             2'b10:   new_pc = jal_target_pc;
             default: new_pc = target_pc;
         endcase
@@ -117,13 +139,19 @@ module rv32i_core
 
     always_ff @(posedge clk) begin
         if (rst | flush_ifid) begin
-            id_pc        <= 32'b0;
-            id_pc_plus_4 <= 32'b0;
-            id_valid     <= 1'b0;
+            id_pc              <= 32'b0;
+            id_pc_plus_4       <= 32'b0;
+            id_valid           <= 1'b0;
+            id_predicted_taken <= 1'b0;
+            id_btb_hit         <= 1'b0;
+            id_btb_state       <= 2'b0;
         end else if (~stall) begin
-            id_pc        <= if_pc;  // PC Delay
-            id_pc_plus_4 <= if_pc_plus_4;
-            id_valid     <= 1'b1;
+            id_pc              <= if_pc;  // PC Delay
+            id_pc_plus_4       <= if_pc_plus_4;
+            id_valid           <= 1'b1;
+            id_predicted_taken <= if_predicted_taken;
+            id_btb_hit         <= if_btb_hit;
+            id_btb_state       <= if_btb_state;
         end
     end
 
@@ -218,6 +246,9 @@ module rv32i_core
         ex_is_load          <= id_is_load;
         ex_forward_mem      <= id_forward_mem;
         ex_forward_wb       <= id_forward_wb;
+        ex_predicted_taken  <= id_predicted_taken;
+        ex_btb_hit          <= id_btb_hit;
+        ex_btb_state        <= id_btb_state;
     end
 
     // ---------------------------------------------------------------- EX
@@ -250,12 +281,20 @@ module rv32i_core
         .rs2_data         (actual_rs2_data),
         .alu_op           (ex_alu_op),
         .is_branch_or_jalr(ex_is_branch_or_jalr),
-        .is_target_taken  (is_target_taken)
+        .predicted_taken  (ex_predicted_taken),
+        .is_target_taken  (is_target_taken),
+        .is_mispredicted  (is_mispredicted)
     );
 
     assign branch_target = ex_pc + ex_immediate;
     assign jalr_target   = {ex_address[31:1], 1'b0};
-    assign target_pc     = ex_is_jalr ? jalr_target : branch_target;
+
+    // Where fetch goes after a wrong guess: to the place that wasn't guessed
+    always_comb begin
+        if (ex_is_jalr) target_pc = jalr_target;
+        else if (ex_predicted_taken) target_pc = ex_pc_plus_4;
+        else target_pc = branch_target;
+    end
 
     store_align u_store_align (
         .rs2_data       (actual_rs2_data),

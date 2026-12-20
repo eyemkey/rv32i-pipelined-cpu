@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// Decides whether a branch or JALR jumps. See branch_unit.txt.
+// Decides whether a branch or JALR jumps, and whether that was guessed right. See branch_unit.txt.
 module branch_unit
     import rv32i_pkg::*;
 (
@@ -9,7 +9,9 @@ module branch_unit
     input  wire logic    [31:0] rs2_data,
     input  wire alu_op_e        alu_op,
     input  wire logic           is_branch_or_jalr,
-    output logic                is_target_taken
+    input  wire logic           predicted_taken,
+    output logic                is_target_taken,
+    output logic                is_mispredicted
 );
 
     logic comparison;
@@ -27,6 +29,7 @@ module branch_unit
     end
 
     assign is_target_taken = is_branch_or_jalr & comparison;
+    assign is_mispredicted = is_branch_or_jalr & (comparison ^ predicted_taken);
 
 endmodule
 
