@@ -5,21 +5,20 @@
 module control_generator
     import rv32i_pkg::*;
 (
-    input  wire logic [31:0] instruction,
-    output logic             is_jal,
-    output logic             is_branch_or_jalr,
-    output logic             is_jalr,
-    output logic             alu_src1_sel,
-    output logic             alu_src2_sel,
-    output alu_op_e          alu_op,
-    output logic             is_mem_write,
-    output logic      [ 1:0] mem_access_size,
-    output logic             is_read_unsigned,
-    output wb_sel_e          wb_sel,
-    output logic             reg_write,
-    output logic             is_load,
-    output logic             uses_rs1,
-    output logic             uses_rs2
+    input  wire logic     [31:0] instruction,
+    output logic                 is_branch_or_jump,
+    output logic                 is_jalr,
+    output logic                 alu_src1_sel,
+    output alu_src2_sel_e        alu_src2_sel,
+    output alu_op_e              alu_op,
+    output logic                 is_mem_write,
+    output logic          [ 1:0] mem_access_size,
+    output logic                 is_read_unsigned,
+    output wb_sel_e              wb_sel,
+    output logic                 reg_write,
+    output logic                 is_load,
+    output logic                 uses_rs1,
+    output logic                 uses_rs2
 );
 
     logic [2:0] funct3;
@@ -34,11 +33,10 @@ module control_generator
 
     always_comb begin
         // All zeros is a NOP. Each instruction below sets only what differs.
-        is_jal            = 1'b0;
-        is_branch_or_jalr = 1'b0;
+        is_branch_or_jump = 1'b0;
         is_jalr           = 1'b0;
         alu_src1_sel      = 1'b0;
-        alu_src2_sel      = 1'b0;
+        alu_src2_sel      = SRC2_RS2;
         alu_op            = ALU_BYPASS_B;
         is_mem_write      = 1'b0;
         mem_access_size   = 2'b00;
@@ -51,29 +49,31 @@ module control_generator
 
         case (instruction[6:0])
             OPCODE_LUI: begin
-                alu_src2_sel = 1'b1;
+                alu_src2_sel = SRC2_IMMEDIATE;
                 reg_write    = 1'b1;
             end
 
             OPCODE_AUIPC: begin
                 alu_src1_sel = 1'b1;
-                alu_src2_sel = 1'b1;
+                alu_src2_sel = SRC2_IMMEDIATE;
                 alu_op       = ALU_ADD;
                 reg_write    = 1'b1;
             end
 
-            // Redirects the PC from ID, so is_branch_or_jalr stays 0 or it would redirect again
+            // The ALU makes the link, pc + 4
             OPCODE_JAL: begin
-                is_jal    = 1'b1;
-                wb_sel    = WB_PC_PLUS_4;
-                reg_write = 1'b1;
+                is_branch_or_jump = 1'b1;
+                alu_src1_sel      = 1'b1;
+                alu_src2_sel      = SRC2_FOUR;
+                alu_op            = ALU_ADD;
+                reg_write         = 1'b1;
             end
 
             OPCODE_JALR:
             if (funct3 == 3'b000) begin
-                is_branch_or_jalr = 1'b1;
+                is_branch_or_jump = 1'b1;
                 is_jalr           = 1'b1;
-                alu_src2_sel      = 1'b1;
+                alu_src2_sel      = SRC2_IMMEDIATE;
                 alu_op            = ALU_JALR_ADD;
                 wb_sel            = WB_PC_PLUS_4;
                 reg_write         = 1'b1;
@@ -82,7 +82,7 @@ module control_generator
 
             OPCODE_BRANCH:
             if (funct3 != 3'b010 && funct3 != 3'b011) begin
-                is_branch_or_jalr = 1'b1;
+                is_branch_or_jump = 1'b1;
                 uses_rs1          = 1'b1;
                 uses_rs2          = 1'b1;
                 case (funct3)
@@ -97,7 +97,7 @@ module control_generator
 
             OPCODE_LOAD:
             if (funct3 != 3'b011 && funct3 != 3'b110 && funct3 != 3'b111) begin
-                alu_src2_sel     = 1'b1;
+                alu_src2_sel     = SRC2_IMMEDIATE;
                 alu_op           = ALU_ADD;
                 mem_access_size  = funct3[1:0];
                 is_read_unsigned = funct3[2];
@@ -109,7 +109,7 @@ module control_generator
 
             OPCODE_STORE:
             if (funct3 == 3'b000 || funct3 == 3'b001 || funct3 == 3'b010) begin
-                alu_src2_sel    = 1'b1;
+                alu_src2_sel    = SRC2_IMMEDIATE;
                 alu_op          = ALU_ADD;
                 is_mem_write    = 1'b1;
                 mem_access_size = funct3[1:0];
@@ -118,7 +118,7 @@ module control_generator
             end
 
             OPCODE_OP_IMM, OPCODE_OP: begin
-                alu_src2_sel = (instruction[6:0] == OPCODE_OP_IMM);
+                alu_src2_sel = (instruction[6:0] == OPCODE_OP_IMM) ? SRC2_IMMEDIATE : SRC2_RS2;
                 reg_write    = 1'b1;
                 uses_rs1     = 1'b1;
                 uses_rs2     = (instruction[6:0] == OPCODE_OP);

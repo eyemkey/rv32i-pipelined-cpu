@@ -12,21 +12,27 @@ module alu
     output logic         [31:0] alu_out
 );
 
-    logic       comparison_true;
-    logic [4:0] shamt;
+    logic comparison_true, eq, lt, ltu;
+    logic [ 4:0] shamt;
+    logic [32:0] difference;
 
     assign sum   = alu_src1 + alu_src2;
     assign shamt = alu_src2[4:0];
 
+    // One subtractor for SUB and the comparisons. Its extra bit is the borrow: 1 when src1 < src2
+    assign difference = {1'b0, alu_src1} - {1'b0, alu_src2};
+    assign ltu        = difference[32];
+    assign lt         = (alu_src1[31] != alu_src2[31]) ? alu_src1[31] : ltu;
+    assign eq         = (alu_src1 == alu_src2);
+
     always_comb begin
-        comparison_true = 1'b0;
         case (alu_op)
-            ALU_LT:  comparison_true = $signed(alu_src1) < $signed(alu_src2);
-            ALU_LTU: comparison_true = alu_src1 < alu_src2;
-            ALU_EQ:  comparison_true = alu_src1 == alu_src2;
-            ALU_NE:  comparison_true = alu_src1 != alu_src2;
-            ALU_GE:  comparison_true = $signed(alu_src1) >= $signed(alu_src2);
-            ALU_GEU: comparison_true = alu_src1 >= alu_src2;
+            ALU_LT:  comparison_true = lt;
+            ALU_LTU: comparison_true = ltu;
+            ALU_EQ:  comparison_true = eq;
+            ALU_NE:  comparison_true = !eq;
+            ALU_GE:  comparison_true = !lt;
+            ALU_GEU: comparison_true = !ltu;
             default: comparison_true = 1'b0;
         endcase
     end
@@ -35,7 +41,7 @@ module alu
         case (alu_op)
             ALU_BYPASS_B: alu_out = alu_src2;
             ALU_ADD:      alu_out = sum;
-            ALU_SUB:      alu_out = alu_src1 - alu_src2;
+            ALU_SUB:      alu_out = difference[31:0];
             ALU_AND:      alu_out = alu_src1 & alu_src2;
             ALU_OR:       alu_out = alu_src1 | alu_src2;
             ALU_XOR:      alu_out = alu_src1 ^ alu_src2;

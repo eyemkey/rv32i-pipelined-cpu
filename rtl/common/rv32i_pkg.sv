@@ -41,6 +41,12 @@ package rv32i_pkg;
 
     // control_generator.txt
     typedef enum logic [1:0] {
+        SRC2_RS2       = 2'd0,
+        SRC2_IMMEDIATE = 2'd1,
+        SRC2_FOUR      = 2'd2
+    } alu_src2_sel_e;
+
+    typedef enum logic [1:0] {
         WB_ALU_OUT   = 2'd0,
         WB_READ_DATA = 2'd1,
         WB_PC_PLUS_4 = 2'd2

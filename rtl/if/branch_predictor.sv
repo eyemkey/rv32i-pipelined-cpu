@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// Guesses taken branches while they are being fetched: a BTB with a 2-bit state in every entry.
+// Guesses taken branches and JALs while they are being fetched: a BTB with a 2-bit state in every entry.
 // See branch_predictor.txt.
 module branch_predictor #(
     parameter int ENTRIES = 64  // a power of two. One LUT holds 64 bits
