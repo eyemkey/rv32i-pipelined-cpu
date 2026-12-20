@@ -31,7 +31,7 @@ module rv32i_core
     // ---------------------------------------------------------------- Signals
 
     // Stall and flush
-    logic stall, flush_ifid, flush_idex;
+    logic load_use, stall, flush_ifid, flush_idex;
 
     // IF
     logic [31:0] if_pc, if_pc_plus_4, if_next_pc, new_pc, if_predicted_target;
@@ -83,7 +83,7 @@ module rv32i_core
 
     // A flushed instruction stays in IMEM's output with id_valid = 0, and turns into a bubble here
     assign flush_ifid = is_mispredicted;
-    assign flush_idex = is_mispredicted | stall | ~id_valid;
+    assign flush_idex = is_mispredicted | ~id_valid;
 
     // ---------------------------------------------------------------- IF
 
@@ -98,7 +98,7 @@ module rv32i_core
         .predicted_target(if_predicted_target),
         .btb_hit         (if_btb_hit),
         .btb_state       (if_btb_state),
-        .update          (ex_is_branch_or_jump & ~ex_is_jalr),
+        .update          (ex_is_branch_or_jump & ~ex_is_jalr & ~stall),
         .update_pc       (ex_pc),
         .update_target   (branch_target),
         .update_taken    (is_target_taken),
@@ -214,7 +214,7 @@ module rv32i_core
         .idex_rd        (ex_rd),
         .exmem_reg_write(mem_reg_write),
         .exmem_rd       (mem_rd),
-        .stall          (stall),
+        .load_use       (load_use),
         .forward_mem    (id_forward_mem),
         .forward_wb     (id_forward_wb)
     );
@@ -229,7 +229,7 @@ module rv32i_core
             ex_reg_write         <= 1'b0;
             ex_is_mem_write      <= 1'b0;
             ex_is_branch_or_jump <= 1'b0;
-        end else begin
+        end else if (~stall) begin
             ex_valid             <= 1'b1;
             ex_reg_write         <= id_reg_write;
             ex_is_mem_write      <= id_is_mem_write;
@@ -237,25 +237,41 @@ module rv32i_core
         end
     end
 
+    // The instruction in EX waits for the load in MEM. A flip-flop, so it can reach every enable in time
     always_ff @(posedge clk) begin
-        ex_pc               <= id_pc;
-        ex_pc_plus_4        <= id_pc_plus_4;
-        ex_alu_src1         <= id_alu_src1;
-        ex_alu_src2         <= id_alu_src2;
-        ex_rs2_data         <= id_rs2_data;
-        ex_immediate        <= id_immediate;
-        ex_rd               <= id_rd;
-        ex_is_jalr          <= id_is_jalr;
-        ex_alu_op           <= id_alu_op;
-        ex_mem_access_size  <= id_mem_access_size;
-        ex_is_read_unsigned <= id_is_read_unsigned;
-        ex_wb_sel           <= id_wb_sel;
-        ex_is_load          <= id_is_load;
-        ex_forward_mem      <= id_forward_mem;
-        ex_forward_wb       <= id_forward_wb;
-        ex_predicted_taken  <= id_predicted_taken;
-        ex_btb_hit          <= id_btb_hit;
-        ex_btb_state        <= id_btb_state;
+        if (rst) stall <= 1'b0;
+        else stall <= load_use & ~flush_idex & ~stall;
+    end
+
+    always_ff @(posedge clk) begin
+        if (~stall) begin
+            ex_pc               <= id_pc;
+            ex_pc_plus_4        <= id_pc_plus_4;
+            ex_immediate        <= id_immediate;
+            ex_rd               <= id_rd;
+            ex_is_jalr          <= id_is_jalr;
+            ex_alu_op           <= id_alu_op;
+            ex_mem_access_size  <= id_mem_access_size;
+            ex_is_read_unsigned <= id_is_read_unsigned;
+            ex_wb_sel           <= id_wb_sel;
+            ex_is_load          <= id_is_load;
+            ex_predicted_taken  <= id_predicted_taken;
+            ex_btb_hit          <= id_btb_hit;
+            ex_btb_state        <= id_btb_state;
+        end
+    end
+
+    // During a stall, an operand that comes from WB is saved, because it won't be there afterwards
+    always_ff @(posedge clk) begin
+        if (~stall | ex_forward_wb[2]) ex_alu_src1 <= stall ? wb_data : id_alu_src1;
+        if (~stall | ex_forward_wb[1]) ex_alu_src2 <= stall ? wb_data : id_alu_src2;
+        if (~stall | ex_forward_wb[0]) ex_rs2_data <= stall ? wb_data : id_rs2_data;
+    end
+
+    // After a stall the load is one stage further, in WB
+    always_ff @(posedge clk) begin
+        ex_forward_mem <= stall ? 3'b000 : id_forward_mem;
+        ex_forward_wb  <= stall ? ex_forward_mem : id_forward_wb;
     end
 
     // ---------------------------------------------------------------- EX
@@ -286,7 +302,7 @@ module rv32i_core
         .rs1_data         (actual_alu_src1),
         .rs2_data         (actual_alu_src2),
         .alu_op           (ex_alu_op),
-        .is_branch_or_jump(ex_is_branch_or_jump),
+        .is_branch_or_jump(ex_is_branch_or_jump & ~stall),
         .predicted_taken  (ex_predicted_taken),
         .is_target_taken  (is_target_taken),
         .is_mispredicted  (is_mispredicted)
@@ -311,7 +327,8 @@ module rv32i_core
         .w_en           (w_en)
     );
 
-    assign ex_is_io = ~ex_address[31];
+    // The base register and the address are always on the same side of bit 31, see core.txt
+    assign ex_is_io = ~actual_alu_src1[31];
 
     // Its input register is part of the EX/MEM boundary, so the address comes straight from the adder
     dmem #(
@@ -320,7 +337,7 @@ module rv32i_core
         .clk          (clk),
         .address      (ex_address),
         .d_in         (store_data),
-        .w_en         (ex_is_io ? 4'b0000 : w_en),
+        .w_en         ((ex_is_io | stall) ? 4'b0000 : w_en),
         .load_w_en    (load_w_en & load_address[17]),
         .load_address (load_address),
         .load_data    (load_data),
@@ -330,17 +347,21 @@ module rv32i_core
     // ---------------------------------------------------------------- EX/MEM
 
     always_ff @(posedge clk) begin
-        if (rst) begin
+        if (rst | stall) begin
             mem_valid        <= 1'b0;
             mem_reg_write    <= 1'b0;
             mem_is_mem_write <= 1'b0;
-            mem_alu_out      <= 32'b0;
         end else begin
             mem_valid        <= ex_valid;
             mem_reg_write    <= ex_reg_write;
             mem_is_mem_write <= ex_is_mem_write;
-            mem_alu_out      <= ex_alu_out;  // alu_out Delay
         end
+    end
+
+    // alu_out Delay
+    always_ff @(posedge clk) begin
+        if (rst) mem_alu_out <= 32'b0;
+        else mem_alu_out <= ex_alu_out;
     end
 
     always_ff @(posedge clk) begin

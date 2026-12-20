@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// Decides forwarding and the load-use stall for the instruction in ID. See hazard_unit.txt.
+// Decides forwarding and load-use stalls for the instruction in ID. See hazard_unit.txt.
 module hazard_unit
     import rv32i_pkg::*;
 (
@@ -15,7 +15,7 @@ module hazard_unit
     input  wire logic          [4:0] idex_rd,
     input  wire logic                exmem_reg_write,
     input  wire logic          [4:0] exmem_rd,
-    output logic                     stall,
+    output logic                     load_use,
     output logic               [2:0] forward_mem,
     output logic               [2:0] forward_wb
 );
@@ -33,7 +33,7 @@ module hazard_unit
     assign wb_rs1  = uses_rs1 && exmem_writes && (rs1 == exmem_rd);
     assign wb_rs2  = uses_rs2 && exmem_writes && (rs2 == exmem_rd);
 
-    assign stall       = idex_is_load && (mem_rs1 || mem_rs2);
+    assign load_use    = idex_is_load && (mem_rs1 || mem_rs2);
     // Bit 2 is for alu_src1, bit 1 for alu_src2 and bit 0 for the store data
     assign rs2_in_alu  = (alu_src2_sel == SRC2_RS2);
     assign forward_mem = {mem_rs1, mem_rs2 && rs2_in_alu, mem_rs2};
