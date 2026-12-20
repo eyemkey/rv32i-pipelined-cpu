@@ -1,6 +1,6 @@
 All pipeline registers sample on the rising edge of clk and use a sync rst
 Control hazards are handled by flushes, data hazards by forwarding (decided in ID by the Hazard Unit, done in EX by the Forwarding Unit, see hazard_unit.txt and forwarding_unit.txt) and a load-use stall (below)
-PC and the IF/ID boundary hold during a stall, every other register loads every cycle
+PC, the IF/ID boundary and ID/EX hold during a stall, every other register loads every cycle
 
 IF/ID
 - IMEM output register: instruction (rst makes it a NOP, 0x00000013, see imem.txt)
@@ -15,7 +15,8 @@ ID/EX
 - data: pc, alu_src1, alu_src2, rs2_data (store data), immediate (branch target adder), rd, pc_plus_4
 - control: is_branch_or_jump, is_jalr, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb, predicted_taken, btb_hit, btb_state
 - valid
-Uses (rst | flush_idex) as its sync rst, see Flushes and Load-use stall. It has no enable
+- stall: this instruction has to wait for the load in front of it
+Uses (rst | flush_idex) as its sync rst, see Flushes, and ~stall as its enable, see Load-use stall
 
 EX/MEM
 - DMEM input register (inside the BRAM): address, d_in, w_en
@@ -28,8 +29,9 @@ MEM/WB
 Valid
 valid says whether a stage holds a real instruction (1) or a bubble (0)
 - IF/ID: cleared by (rst | flush_ifid), otherwise loads 1. Holds during a stall
-- ID/EX: cleared by (rst | flush_idex), otherwise loads 1
-- EX/MEM and MEM/WB: cleared by rst, otherwise copy the stage before
+- ID/EX: cleared by (rst | flush_idex), otherwise loads 1. Holds during a stall
+- EX/MEM: cleared by (rst | stall), otherwise copies ID/EX
+- MEM/WB: cleared by rst, otherwise copies EX/MEM
 An instruction retires when MEM/WB.valid is 1. A NOP in the program has valid = 1, a flushed instruction has valid = 0
 In ID, valid = 0 is the only thing that says the instruction is a bubble: IMEM's output is still the wrong-path instruction. ~id_valid is part of flush_idex, so it can't reach EX
 From EX on, valid does not gate anything: bubbles are harmless because their side-effect bits are 0. There it exists for the retire trace (Spike comparison) and for performance counts
@@ -37,7 +39,7 @@ From EX on, valid does not gate anything: bubbles are harmless because their sid
 Flushes
 Fetch continues where the Branch Predictor says (see branch_predictor.txt), otherwise at pc + 4. When a wrong guess or a JALR resolves in EX, the wrong-path instructions behind it are flushed
 - flush_ifid = is_mispredicted
-- flush_idex = is_mispredicted | stall | ~id_valid
+- flush_idex = is_mispredicted | ~id_valid
 A flushed instruction becomes a bubble: valid = 0 in IF/ID, or cleared side-effect bits in ID/EX (the same bits rst clears, see Reset)
 
 Branch, JAL and JALR flush (resolved in EX, 2 bubbles when the guess was wrong, 0 when it was right)
@@ -58,18 +60,30 @@ Clearing one flip-flop (valid) does the same job, and its effect is used one cyc
 A wrong-path branch never reaches EX, so it never teaches the Branch Predictor anything
 
 Load-use stall (1 bubble)
-The Hazard Unit raises stall when the instruction in EX is a load and the instruction in ID reads its rd (see hazard_unit.txt)
-On the next edge:
-- PC, PC Delay, IMEM and the IF/ID register see ~stall = 0 and keep their values, so the same instruction stays in ID and the same one stays in IF
-- ID/EX loads a bubble instead of the instruction in ID, because stall raises flush_idex
-- the load moves on to EX/MEM as usual
-On the cycle after, the instruction in ID is checked again: ID/EX holds the bubble and the load is in EX/MEM, so stall is 0 and forward_wb is set
-ID/EX must not hold during a stall: the load would stay in EX, the same match would come up again and the pipeline would stall forever
-A stall never happens in the same cycle as a flush: a stall needs a load in EX, a flush needs a branch or a jump in EX. So the priority between rst and the enable only matters for the global rst
+The Hazard Unit raises load_use when the instruction in EX is a load and the instruction in ID reads its rd (see hazard_unit.txt)
+On the next edge the load moves to MEM and the instruction moves to EX with stall = 1
+While stall is 1:
+- the instruction in EX does nothing. DMEM w_en is 0, it can't redirect the PC, and EX/MEM loads a bubble: stall resets the same bits as rst
+- PC, PC Delay, IMEM, IF/ID and ID/EX keep their values
+On the next edge the load moves to WB and stall goes back to 0. The instruction, still in EX, takes the value from wb_data and runs
+stall loads load_use & ~flush_idex & ~stall. ~stall makes sure that a stall lasts one cycle
+
+The forward bits during a stall
+They were set for the first cycle in EX, but the instruction runs in the second one, when everything in front of it is one stage further
+- forward_wb loads forward_mem: the load was in MEM and will be in WB
+- forward_mem loads 0: the instruction in front is a bubble now
+- an operand with its forward_wb bit set is saved: its register in ID/EX loads wb_data. That value leaves WB at the end of this cycle, and the instruction read the register file too early to see it
+
+Why the wait is in EX and not in ID
+It costs the same single cycle. The classic version holds the instruction in ID, so the stall has to be known within the cycle that finds it: the instruction comes out of IMEM, its registers are compared with the load's rd, and the result goes to the enable pins of IMEM's 32 BRAMs, all over the chip
+Here the comparison only has to reach a flip-flop, and the enables start from that flip-flop in the next cycle
+The price is the enable of ID/EX (flip-flops have one for free) and the mux that saves an operand (about 100 LUTs at most)
+
+A stall never happens in the same cycle as a flush: during a stall, the only instruction that could be mispredicted is the one that waits. So the priority between rst and the enable only matters for the global rst
 
 Reset
 On rst, every control bit that causes a side effect goes to 0:
-- ID/EX: reg_write, is_mem_write, is_branch_or_jump
+- ID/EX: reg_write, is_mem_write, is_branch_or_jump, stall
 - EX/MEM: reg_write, is_mem_write
 - MEM/WB: reg_write
 valid also goes to 0 in IF/ID, ID/EX, EX/MEM and MEM/WB

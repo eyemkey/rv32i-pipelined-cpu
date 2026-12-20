@@ -30,7 +30,7 @@ That puts the alu_src muxes in ID and leaves one LUT in front of the ALU: three 
 A store needs the immediate in alu_src2 and rs2 as its data at the same time, so the store data has a mux of its own (32 LUTs). It takes the place of the two alu_src muxes
 
 Why mem_alu_out is enough for the MEM input (no pc_plus_4 or read_data)
-- loads: a load followed directly by a reader stalls, so its forward_mem is thrown away with the bubble. One cycle later the load is in WB and wb_data carries read_data
+- loads: a load followed directly by a reader stalls. During the stall mem_alu_out is the load's address, which is wrong, but nothing uses it. One cycle later the load is in WB and wb_data carries read_data
 - JAL: its link comes from the ALU (see control_generator.txt), so it is in mem_alu_out
 - JALR: always mispredicted, so the two instructions behind it are flushed. The next real instruction is in ID while the JALR is in WB, so the regfile bypass covers it
 - every other instruction that writes rd (LUI, AUIPC, OP, OP-IMM) has its result in alu_out

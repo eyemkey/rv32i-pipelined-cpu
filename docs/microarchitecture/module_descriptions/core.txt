@@ -24,13 +24,13 @@ Bit 17 tells the two memories apart: IMEM starts at 0x8000_0000 and DMEM at 0x80
 
 Names
 A signal that exists in more than one stage carries a stage prefix: if_, id_, ex_, mem_, wb_ (id_pc, ex_pc, ex_rd, mem_rd)
-A signal used in only one stage keeps its name: uses_rs1, stall, is_target_taken, target_pc
+A signal used in only one stage keeps its name: uses_rs1, load_use, stall, is_target_taken, target_pc
 Module ports keep the names in their own descriptions. The Hazard Unit ports idex_* connect to ex_* signals, and exmem_* to mem_* signals
 
 IF stage
 - if_pc = PC output. It feeds IMEM, PC Delay and the +4 adder
 - if_pc_plus_4 = if_pc + 4. Only bits [16:0] are added, because pc[31:17] is always 0x4000 (see pc.txt)
-- Branch Predictor: pc = if_pc. update = ex_is_branch_or_jump & ~ex_is_jalr, update_pc = ex_pc, update_target = branch_target, update_taken = is_target_taken, update_hit = ex_btb_hit, update_state = ex_btb_state
+- Branch Predictor: pc = if_pc. update = ex_is_branch_or_jump & ~ex_is_jalr & ~stall, update_pc = ex_pc, update_target = branch_target, update_taken = is_target_taken, update_hit = ex_btb_hit, update_state = ex_btb_state
 - if_next_pc = predicted_taken ? predicted_target : if_pc_plus_4
 - new_pc = is_mispredicted ? target_pc : if_next_pc, with bits [31:17] always 0x4000, see pc.txt
 
@@ -51,7 +51,8 @@ EX stage
 - is_target_taken and is_mispredicted come from the Branch Unit, see branch_unit.txt. is_target_taken is only used to teach the Branch Predictor
 - DMEM address = ex_address, d_in comes from Store Align. Store Align also takes ex_address[1:0]
 - ex_is_io = ~ex_address[31], see memory_map.txt
-- DMEM w_en = 0000 if ex_is_io, otherwise w_en from Store Align
+- DMEM w_en = 0000 if ex_is_io or stall, otherwise w_en from Store Align
+- The Branch Unit's and the Branch Predictor's is_branch_or_jump is ex_is_branch_or_jump & ~stall: during a stall the operands are wrong, so nothing is decided
 
 MEM stage
 - mem_is_io = ~mem_alu_out[31]
@@ -64,16 +65,18 @@ WB stage
 - wb_data comes straight from the MEM/WB register
 
 Stall and flush
+- stall is a flip-flop of ID/EX: the instruction in EX waits one cycle for the load in MEM. It loads load_use from the Hazard Unit, see pipeline_registers.txt
 - flush_ifid = is_mispredicted
-- flush_idex = is_mispredicted | stall | ~id_valid
+- flush_idex = is_mispredicted | ~id_valid
 - PC: rst = rst, en = ~stall
 - IMEM: rst = rst, en = ~stall. A flush doesn't go to IMEM, see pipeline_registers.txt
 - IF/ID register: en = ~stall. Only id_valid has a reset, rst | flush_ifid
-- ID/EX: rst = rst | flush_idex, no enable
-- EX/MEM, MEM/WB: rst = rst, no enable
+- ID/EX: rst = rst | flush_idex, en = ~stall, except the operands and the forward bits, see pipeline_registers.txt
+- EX/MEM: rst = rst | stall, no enable
+- MEM/WB: rst = rst, no enable
 
 Simulation assertions (no hardware)
-Checked in EX or later, for valid instructions only. A wrong-path instruction never gets past ID, so it cannot raise a false failure
+Checked in EX or later, for valid instructions only, and not during a stall. A wrong-path instruction never gets past ID, so it cannot raise a false failure
 - a halfword load or store has address[0] = 0, a word load or store has address[1:0] = 0
 - a branch, JAL or JALR that is taken has target[1:0] = 0, and the target is inside IMEM
 - the instruction is a legal RV32I instruction
@@ -84,8 +87,8 @@ Checked every cycle
 - stall and flush_ifid are never high together
 - after a misprediction, ID and EX both hold bubbles
 - a guess is only ever made for a conditional branch or a JAL, and the guessed target is its real target
-- a bubble in ID never stalls
-- after a stall, EX holds a bubble, and PC and ID keep the same pc and instruction
+- a stall only happens for a real instruction in EX with a load in MEM, and never twice in a row
+- after a stall, MEM holds a bubble, and PC, ID and EX keep the same pc and instruction
 - a bubble in EX can't store, jump, or write a register other than x0.
 
 The assertions are in core_assertions, in tb/core, attached with a bind like the retire trace
