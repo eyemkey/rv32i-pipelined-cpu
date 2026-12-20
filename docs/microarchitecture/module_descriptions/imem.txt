@@ -10,12 +10,13 @@ Utilized BRAM on the FPGA
 Read-only (ROM): there is no write port
 Uses synchronous reads (each one taking 1 clock cycle)
 Word addressed: indexed with pc[15:2] for the default 64 KiB (16K words). pc[1:0] are ignored. pc[31:16] are ignored because of the size (see memory_map.txt)
+The core sets the size to 128 KiB (32K words), so there the index is pc[16:2] and pc[31:17] are ignored
 
 When rst goes high, IMEM outputs a NOP instruction (ADDI x0, x0, 0) (0x00000013)
 In the core, the rst pin is driven by (rst | flush_ifid), so a wrong-path instruction fetched behind a JAL, a taken branch or a JALR also becomes a NOP (see pipeline_registers.txt)
 en is the BRAM enable. When en is low, the BRAM does not read and instruction keeps its value. rst has priority over en
 The output reset of an Artix-7 BRAM only works while its enable is high, so the BRAM enable must be (rst | en)
 In the core, en is driven by ~stall, so the instruction in ID stays put during a load-use stall. Holding the PC alone is not enough: the BRAM would read pc again, which is the address of the next instruction
-Has a configurable IMEM Size defaulted at 64 KiB
+Has a configurable IMEM Size defaulted at 64 KiB. The core uses 128 KiB
 
 Loads instructions from a program.mem file located at the root

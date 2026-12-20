@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 # See memory_map.txt
-MEMORIES = {"program.mem": 0x8000_0000, "data.mem": 0x8001_0000}
-SIZE = 0x1_0000
+# file: (first address, size in bytes)
+MEMORIES = {"program.mem": (0x8000_0000, 0x2_0000), "data.mem": (0x8002_0000, 0x1_0000)}
 
 
 def load_segments(elf):
@@ -29,9 +29,9 @@ def load_segments(elf):
 def convert(elf_path, out):
     images = {name: bytearray() for name in MEMORIES}
     for address, data in load_segments(Path(elf_path).read_bytes()):
-        for name, base in MEMORIES.items():
+        for name, (base, size) in MEMORIES.items():
             start = address - base
-            if 0 <= start and start + len(data) <= SIZE:
+            if 0 <= start and start + len(data) <= size:
                 image = images[name]
                 image.extend(bytes(max(0, start + len(data) - len(image))))
                 image[start : start + len(data)] = data

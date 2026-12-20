@@ -13,7 +13,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SPIKE = ["spike", "--isa=rv32i", "-m0x80000000:0x20000", "--log-commits"]
+SPIKE = ["spike", "--isa=rv32i", "-m0x80000000:0x30000", "--log-commits"]
 RESET_PC = 0x8000_0000
 LINE = re.compile(r"core +0: 3 0x([0-9a-f]+) \(0x([0-9a-f]+)\)(.*)")
 REGISTER = re.compile(r" x(\d+) +0x([0-9a-f]+)")

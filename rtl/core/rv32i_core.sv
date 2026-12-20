@@ -88,7 +88,8 @@ module rv32i_core
 
     // Its output register is part of the IF/ID boundary, so the instruction comes out in ID
     imem #(
-        .INIT_FILE(IMEM_INIT_FILE)
+        .INIT_FILE (IMEM_INIT_FILE),
+        .SIZE_BYTES(131072)
     ) u_imem (
         .clk        (clk),
         .rst        (rst | flush_ifid),
