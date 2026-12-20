@@ -30,19 +30,74 @@ so it doesn't depend on the clock speed. CoreMark/MHz × MHz is the real score.
 |---|---|---|---|---|---|---|---|
 | No prediction | 3a99f8a | `-O2` | 10,780,069 | 7,579,840 | 1.422 | 62.21% | **0.928** |
 | No prediction | 3a99f8a | `-O3 -funroll-loops` | 10,294,286 | 7,301,050 | 1.410 | 60.59% | **0.971** |
+| 64-entry Branch Predictor | 22e9970 | `-O2` | 9,193,477 | 7,579,840 | 1.213 | 23.09% | **1.088** |
+| 64-entry Branch Predictor | 22e9970 | `-O3 -funroll-loops` | 8,873,456 | 7,301,050 | 1.215 | 23.83% | **1.127** |
 
 "No prediction" fetches pc + 4 every time, so every taken branch is a wrong guess.
+The Branch Predictor makes the core 17% faster per clock cycle.
 
 ## Where the cycles go
 
-With `-O2`, and no prediction:
+With `-O2`:
 
-| | Count | Cycles lost each | Cycles lost |
+| | Cycles lost each | No prediction | | Branch Predictor | |
+|---|---|---|---|---|---|
+| | | Count | Cycles lost | Count | Cycles lost |
+| Mispredicted branches | 2 | 1,261,340 | 2,522,680 | 468,044 | 936,088 |
+| JALR (returns) | 2 | 224,334 | 448,668 | 224,334 | 448,668 |
+| Load-use stalls | 1 | 203,642 | 203,642 | 203,642 | 203,642 |
+| JAL (calls and jumps) | 1 | 25,239 | 25,239 | 25,239 | 25,239 |
+| **Together** | | | 3,200,229 | | 1,613,637 |
+
+Together with one cycle per instruction, that is 10,780,069 cycles without prediction and 9,193,477 with
+it, exactly what was measured.
+
+## Why the predictor still misses 23%
+
+90% of the wrong guesses are in `__mulsi3`, the software multiplication. It has two branches:
+- "is this bit of the multiplier 1?": 1,302,760 wrong out of 2,897,920 (40 iterations). The bits are data,
+  so there is no pattern to learn
+- the end of the loop: 379,840 wrong out of 2,897,920. Each call leaves the loop once, after a number of
+  rounds that depends on the data
+
+A bigger predictor can't fix that. The M extension would: a multiplication would be one instruction and
+both branches would be gone.
+
+## How many entries?
+
+| Entries | Mispredicted (`-O2`) | CoreMark/MHz (`-O2`) | CoreMark/MHz (`-O3 -funroll-loops`) |
 |---|---|---|---|
-| Taken branches | 1,261,340 | 2 | 2,522,680 |
-| JALR (returns) | 224,334 | 2 | 448,668 |
-| Load-use stalls | 203,642 | 1 | 203,642 |
-| JAL (calls and jumps) | 25,239 | 1 | 25,239 |
+| 8 | 24.37% | 1.082 | 1.120 |
+| 16 | 23.74% | 1.085 | 1.124 |
+| 32 | 23.39% | 1.086 | 1.125 |
+| **64** | 23.09% | **1.088** | **1.127** |
+| 128 | 22.99% | 1.088 | 1.128 |
+| 256 | 23.04% | 1.088 | 1.127 |
 
-Together with one cycle per instruction, that is 7,579,840 + 3,200,229 = 10,780,069 cycles, exactly what
-was measured. Taken branches are 79% of the loss, so branch prediction is the first thing to add.
+CoreMark is a small program with few branches, so even 8 entries do well. A larger program has more
+branches that compete for the entries. 64 is the most that costs nothing extra, because one LUT holds 64
+bits: 16 entries need as many data LUTs as 64, and 128 need twice as many and a mux behind them.
+
+## The state machine
+
+| | Mispredicted (`-O2`) | CoreMark/MHz (`-O2`) | CoreMark/MHz (`-O3 -funroll-loops`) |
+|---|---|---|---|
+| **Hysteresis (this design)** | 23.09% | 1.088 | 1.127 |
+| Saturating counter | 22.74% | 1.089 | 1.127 |
+
+A tie. They only differ after a wrong guess in a weak state.
+
+## What it costs on the FPGA
+
+Vivado 2026.2, the whole board design with full memories, 8 ns clock target, the same method as
+`timing.md`. Fmax is for three place_design directives (ExtraTimingOpt, Explore, ExtraNetDelay_high).
+
+| Core | Fmax of the three builds | Average | Average LUTs | Average FFs | CoreMark at that Fmax |
+|---|---|---|---|---|---|
+| No prediction | 116, 116, 114 MHz | 115 MHz | 1,473 | 741 | 107 |
+| 64-entry Branch Predictor | 122, 115, 114 MHz | 117 MHz | 1,632 | 800 | **127** |
+
+The predictor costs about 160 LUTs and 60 flip-flops, and the Fmax is the same within the luck of
+placement. The limits are older paths: the load-use stall to IMEM's enable, the JAL target to the PC and
+the branch decision to IMEM's reset. The board still runs at 100 MHz, where this is a score of 109
+instead of 93.
