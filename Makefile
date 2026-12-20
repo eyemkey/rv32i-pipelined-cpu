@@ -30,7 +30,7 @@ CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs spike random arch-test bitstream load coremark
+.PHONY: lint test programs spike random arch-test bitstream load coremark FORCE
 .SECONDARY:
 
 lint:
@@ -131,7 +131,13 @@ arch-test: $(ARCH_TESTS:%=$(BUILD)/arch/%/program.elf) $(BUILD)/rv32i_core/sim
 COREMARK_FLAGS := -O2
 ITERATIONS     := 10
 COREMARK_SRC   := $(wildcard tests/coremark/*.c)
-$(BUILD)/programs/coremark/program.elf: $(COREMARK_SRC) $(wildcard tests/coremark/*.h) tests/fpga/uart.h \
+# Only written when the flags change, so other flags build the program again
+COREMARK_SETTINGS := $(COREMARK_FLAGS), $(ITERATIONS) iterations
+$(BUILD)/programs/coremark/settings.txt: FORCE
+	@mkdir -p $(@D)
+	@echo '$(COREMARK_SETTINGS)' | cmp -s - $@ || echo '$(COREMARK_SETTINGS)' > $@
+FORCE:
+$(BUILD)/programs/coremark/program.elf: $(BUILD)/programs/coremark/settings.txt $(COREMARK_SRC) $(wildcard tests/coremark/*.h) tests/fpga/uart.h \
     $(wildcard tests/common/*) scripts/elf2mem.py Makefile
 	@mkdir -p $(@D)
 	@cd tests/coremark && md5sum --quiet -c coremark.md5
