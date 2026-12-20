@@ -33,11 +33,12 @@ EX stage
 - alu_src1 = ex_alu_src1_sel ? ex_pc : actual_rs1_data
 - alu_src2 = ex_alu_src2_sel ? ex_immediate : actual_rs2_data
 - branch_target = ex_pc + ex_immediate
-- jalr_target = ex_alu_out
+- ex_address = sum from the ALU. Loads, stores and JALR always select rs1 and the immediate, so it is rs1 + immediate. It skips the mux that picks the ALU operation, so it is ready earlier than ex_alu_out
+- jalr_target = ex_address with bit 0 cleared
 - target_pc = ex_is_jalr ? jalr_target : branch_target
-- is_target_taken = ex_is_branch_or_jalr & comparison_true
-- DMEM address = ex_alu_out, d_in comes from Store Align
-- ex_is_io = ~ex_alu_out[31], see memory_map.txt
+- is_target_taken comes from the Branch Unit, see branch_unit.txt
+- DMEM address = ex_address, d_in comes from Store Align. Store Align also takes ex_address[1:0]
+- ex_is_io = ~ex_address[31], see memory_map.txt
 - DMEM w_en = 0000 if ex_is_io, otherwise w_en from Store Align
 
 MEM stage
@@ -45,9 +46,10 @@ MEM stage
 - io_write = mem_is_mem_write & mem_is_io, io_address = mem_alu_out, io_write_data = mem_store_byte, which is store_data[7:0] from EX
 - read_data_raw = mem_is_io ? io_read_data : DMEM output. It feeds Load Align
 - io_read_data must answer in the same cycle. A load has no side effect on the device, so the core doesn't say when it reads
+- mem_wb_data = mem_alu_out, mem_read_data or mem_pc_plus_4, picked by mem_wb_sel (0, 1, 2). The choice is made here and not in WB, so forwarding from WB starts at a flip-flop and not behind a mux
 
 WB stage
-- wb_data = wb_alu_out, wb_read_data or wb_pc_plus_4, picked by wb_wb_sel (0, 1, 2)
+- wb_data comes straight from the MEM/WB register
 
 Stall and flush
 - flush_ifid = is_jal | is_target_taken

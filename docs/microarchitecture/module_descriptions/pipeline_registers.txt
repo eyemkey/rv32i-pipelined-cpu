@@ -22,7 +22,7 @@ EX/MEM
 - EX/MEM register: mem_access_size, is_read_unsigned, wb_sel, reg_write, rd, pc_plus_4, is_mem_write, store_byte, valid
 
 MEM/WB
-- alu_out, read_data, pc_plus_4, wb_sel, reg_write, rd, valid
+- wb_data, reg_write, rd, valid
 
 Valid
 valid says whether a stage holds a real instruction (1) or a bubble (0)
@@ -48,7 +48,7 @@ On the cycle after, ID holds the NOP, so is_jal is 0 and the redirect does not r
 is_jal is not stored in ID/EX, it is only used in ID
 
 Branch and JALR flush (resolved in EX, 2 bubbles when taken, 0 when not taken)
-JALR is treated as a branch that is always taken: alu_op d15 forces comparison_true = 1
+JALR is treated as a branch that is always taken: the Branch Unit never compares for alu_op d15
 While a taken branch or JALR is in EX, is_target_taken is high and the instructions in ID and IF are the wrong path
 On the next edge:
 - PC loads target_pc (see pc.txt)

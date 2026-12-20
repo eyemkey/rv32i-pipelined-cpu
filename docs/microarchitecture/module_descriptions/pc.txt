@@ -20,7 +20,7 @@ The input new_pc will be determined outside of the module, by the PC mux in the 
 PC mux
 4:1, sel = {is_jal, is_target_taken}
 - is_jal (MSB): from the Control Generator, ID stage. High when the instruction in ID is a JAL
-- is_target_taken (LSB): is_branch_or_jalr & comparison_true, EX stage
+- is_target_taken (LSB): from the Branch Unit, EX stage
 - target_pc: branch_target or jalr_target, picked by is_jalr in EX
 
 sel   new_pc

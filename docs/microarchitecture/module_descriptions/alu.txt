@@ -1,14 +1,14 @@
 input alu_src1 [31:0]
 input alu_src2 [31:0]
 input alu_op[3:0]
-output comparison_true
+output sum [31:0]
 output alu_out [31:0]
 
 Does arithmetic calculations with 32 bit inputs
 
 alu_op mapping
 
-d0 - Bypass B (comparison_true = 1)
+d0 - Bypass B
 d1 - ADD
 d2 - SUB
 d3 - AND
@@ -23,12 +23,15 @@ d11 - EQ (Equal)
 d12 - NE (Not Equal)
 d13 - GE (Greater Than or Equal)
 d14 - GEU (Greater Than or Equal Unsigned)
-d15 - JALR ADD (Add, set LSB to 0, comparison_true=1)
+d15 - JALR ADD (Add, set LSB to 0)
 
 
 For comparison operators (d9-d14), alu_out should be 32'b1 if comparison is true, 32'b0 otherwise
 
-comparison_true is the comparison result for d9-d14, 1 for d0 and d15, and 0 for everything else
+sum = alu_src1 + alu_src2 for every alu_op. It leaves the ALU before the mux that picks the operation, so it is ready earlier than alu_out
+In the core it is the address of loads, stores and JALR (see core.txt)
+
+Branches don't use the comparison result: the Branch Unit compares for them (see branch_unit.txt). SLT and SLTU do
 
 Shifts (SLL, SRL, SRA) use only alu_src2[4:0] as the shift amount. For SRAI the immediate carries 0100000 in bits [11:5], so the upper bits must be ignored
 SRA is arithmetic: $signed(alu_src1) >>> alu_src2[4:0]

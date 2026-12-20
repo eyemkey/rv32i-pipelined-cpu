@@ -6,7 +6,8 @@ output store_data [31:0]
 output w_en [3:0]
 
 Combinational, EX stage. Sits in front of DMEM so SB and SH only write the right byte lanes
-All inputs are EX-stage copies (from ID/EX or straight from the ALU), because DMEM samples its inputs at the end of EX
+All inputs are EX-stage copies (from ID/EX or from ex_address), because DMEM samples its inputs at the end of EX
+In the core, byte_offset is driven by ex_address[1:0] (see core.txt)
 In the core, rs2_data is driven by actual_rs2_data from the Forwarding Unit, so a store writes the newest value of rs2 (see forwarding_unit.txt)
 
 mem_access_size: 00 = byte, 01 = halfword, 10 = word (same as funct3[1:0] of the store)
