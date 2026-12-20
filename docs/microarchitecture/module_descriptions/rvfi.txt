@@ -10,7 +10,7 @@ Signals, all from the instruction in WB, meaningful only while rvfi_valid is 1
 - rvfi_order [63:0]: 0 for the first instruction after reset, then counts up by 1
 - rvfi_insn [31:0]: the instruction
 - rvfi_pc_rdata [31:0]: its pc
-- rvfi_pc_wdata [31:0]: the pc of the next instruction to run: the jump or taken branch target, otherwise pc + 4
+- rvfi_pc_wdata [31:0]: the pc of the next instruction to run: the jump or taken branch target, otherwise pc + 4. Taken means really taken, whatever the Branch Predictor guessed
 - rvfi_rs1_addr, rvfi_rs2_addr [4:0]: source registers, 0 if the instruction doesn't read that register
 - rvfi_rs1_rdata, rvfi_rs2_rdata [31:0]: the values used in EX, after forwarding. 0 if the register isn't read
 - rvfi_rd_addr [4:0]: destination register, 0 if nothing is written

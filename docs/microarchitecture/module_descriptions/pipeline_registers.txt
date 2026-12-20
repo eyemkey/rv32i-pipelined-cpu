@@ -6,13 +6,14 @@ IF/ID
 - IMEM output register: instruction (resets to a NOP, 0x00000013, see imem.txt)
 - PC Delay: pc
 - pc_plus_4 register: pc_plus_4
+- predicted_taken, btb_hit, btb_state from the Branch Predictor
 - valid: 1 for every fetched instruction, see Valid
-All four use (rst | flush_ifid) as their sync rst, see Flushes
-All four, and PC, use ~stall as their enable, see Load-use stall. rst has priority over the enable
+All of them use (rst | flush_ifid) as their sync rst, see Flushes
+All of them, and PC, use ~stall as their enable, see Load-use stall. rst has priority over the enable
 
 ID/EX
 - data: pc, rs1_data, rs2_data, immediate, rd, pc_plus_4
-- control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb
+- control: is_branch_or_jalr, is_jalr, alu_src1_sel, alu_src2_sel, alu_op, is_mem_write, mem_access_size, is_read_unsigned, wb_sel, reg_write, is_load, forward_mem, forward_wb, predicted_taken, btb_hit, btb_state
 - valid
 Uses (rst | flush_idex) as its sync rst, see Flushes and Load-use stall. It has no enable
 
@@ -33,9 +34,9 @@ An instruction retires when MEM/WB.valid is 1. A NOP in the program has valid = 
 valid does not gate anything: bubbles are already harmless because their side-effect bits are 0. It exists for the retire trace (Spike comparison) and for performance counts
 
 Flushes
-Static predict-not-taken: fetch always continues at pc + 4, and when a jump or taken branch resolves, the wrong-path instructions behind it are flushed
-- flush_ifid = is_jal | is_target_taken
-- flush_idex = is_target_taken | stall
+Fetch continues where the Branch Predictor says (see branch_predictor.txt), otherwise at pc + 4. When a JAL, a JALR or a wrong guess resolves, the wrong-path instructions behind it are flushed
+- flush_ifid = is_jal | is_mispredicted
+- flush_idex = is_mispredicted | stall
 A flushed instruction becomes a bubble: a NOP in IF/ID, or cleared side-effect bits in ID/EX (the same bits rst clears, see Reset)
 
 JAL flush (resolved in ID, 1 bubble)
@@ -47,16 +48,18 @@ On the next edge:
 On the cycle after, ID holds the NOP, so is_jal is 0 and the redirect does not repeat
 is_jal is not stored in ID/EX, it is only used in ID
 
-Branch and JALR flush (resolved in EX, 2 bubbles when taken, 0 when not taken)
-JALR is treated as a branch that is always taken: the Branch Unit never compares for alu_op d15
-While a taken branch or JALR is in EX, is_target_taken is high and the instructions in ID and IF are the wrong path
+Branch and JALR flush (resolved in EX, 2 bubbles when the guess was wrong, 0 when it was right)
+A branch that was guessed right costs nothing, taken or not: the next instruction was already fetched from the right place
+JALR is treated as a branch that is always taken and always guessed wrong: the Branch Unit never compares for alu_op d15
+While a mispredicted branch or a JALR is in EX, is_mispredicted is high and the instructions in ID and IF are the wrong path
 On the next edge:
 - PC loads target_pc (see pc.txt)
-- ID/EX loads a bubble instead of the instruction in ID, because is_target_taken raises flush_idex
-- IF/ID loads a NOP instead of the instruction in IF, because is_target_taken raises flush_ifid
+- ID/EX loads a bubble instead of the instruction in ID, because is_mispredicted raises flush_idex
+- IF/ID loads a NOP instead of the instruction in IF, because is_mispredicted raises flush_ifid
 - the branch or JALR itself moves into EX/MEM as usual. A JALR later writes pc_plus_4 to rd
 No wrong-path instruction has reached EX yet, so none of them can store, write a register or redirect the PC
 A wrong-path JAL is flushed like any other instruction: in ID it becomes a bubble in ID/EX (and sel 11 keeps target_pc), in IF it never reaches ID
+A wrong-path branch never reaches EX, so it never teaches the Branch Predictor anything
 
 Load-use stall (1 bubble)
 The Hazard Unit raises stall when the instruction in EX is a load and the instruction in ID reads its rd (see hazard_unit.txt)

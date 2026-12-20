@@ -30,7 +30,9 @@ Module ports keep the names in their own descriptions. The Hazard Unit ports ide
 IF stage
 - if_pc = PC output. It feeds IMEM, PC Delay and the +4 adder
 - if_pc_plus_4 = if_pc + 4
-- PC mux: sel = {is_jal, is_target_taken}, see pc.txt
+- Branch Predictor: pc = if_pc. update = ex_is_branch_or_jalr & ~ex_is_jalr, update_pc = ex_pc, update_target = branch_target, update_taken = is_target_taken, update_hit = ex_btb_hit, update_state = ex_btb_state
+- if_next_pc = predicted_taken ? predicted_target : if_pc_plus_4
+- PC mux: sel = {is_jal, is_mispredicted}, see pc.txt
 
 ID stage
 - id_instruction = IMEM output, id_pc = PC Delay output
@@ -44,8 +46,8 @@ EX stage
 - branch_target = ex_pc + ex_immediate
 - ex_address = sum from the ALU. Loads, stores and JALR always select rs1 and the immediate, so it is rs1 + immediate. It skips the mux that picks the ALU operation, so it is ready earlier than ex_alu_out
 - jalr_target = ex_address with bit 0 cleared
-- target_pc = ex_is_jalr ? jalr_target : branch_target
-- is_target_taken comes from the Branch Unit, see branch_unit.txt
+- target_pc = ex_is_jalr ? jalr_target : ex_predicted_taken ? ex_pc_plus_4 : branch_target. It only counts after a wrong guess, so the right place is the one that wasn't guessed. The select is a flip-flop and doesn't wait for the comparison
+- is_target_taken and is_mispredicted come from the Branch Unit, see branch_unit.txt. is_target_taken is only used to teach the Branch Predictor
 - DMEM address = ex_address, d_in comes from Store Align. Store Align also takes ex_address[1:0]
 - ex_is_io = ~ex_address[31], see memory_map.txt
 - DMEM w_en = 0000 if ex_is_io, otherwise w_en from Store Align
@@ -61,8 +63,8 @@ WB stage
 - wb_data comes straight from the MEM/WB register
 
 Stall and flush
-- flush_ifid = is_jal | is_target_taken
-- flush_idex = is_target_taken | stall
+- flush_ifid = is_jal | is_mispredicted
+- flush_idex = is_mispredicted | stall
 - PC: rst = rst, en = ~stall
 - IMEM, PC Delay, IF/ID register: rst = rst | flush_ifid, en = ~stall
 - ID/EX: rst = rst | flush_idex, no enable
@@ -78,7 +80,8 @@ Checked in EX or later, for valid instructions only. A wrong-path instruction ne
 Checked every cycle
 - load_w_en is only high while rst is high
 - stall and flush_ifid are never high together
-- after a taken branch or JALR, ID and EX both hold bubbles
+- after a misprediction, ID and EX both hold bubbles
+- a guess is only ever made for a conditional branch, and the guessed target is that branch's real target
 - after a JAL, ID holds a bubble
 - after a stall, EX holds a bubble, and PC and ID keep the same pc and instruction
 - a bubble in EX can't store, jump, or write a register other than x0. A flush in IF/ID leaves addi x0, x0, 0, which has reg_write = 1 but rd = 0
