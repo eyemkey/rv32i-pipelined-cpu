@@ -2596,6 +2596,9 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
+        <mxCell id="fp-box" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;dashed=1;locked=1;" value="" vertex="1">
+          <mxGeometry height="960" width="2230" x="0" y="20" as="geometry" />
+        </mxCell>
         <mxCell id="rs-l1" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="cpu_resetn (pin)" vertex="1">
           <mxGeometry height="30" width="100" x="40" y="102" as="geometry" />
         </mxCell>
@@ -2756,25 +2759,25 @@
           <mxGeometry height="25" width="90" x="2060" y="334" as="geometry" />
         </mxCell>
         <mxCell id="ut-and" parent="1" style="verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.logic_gates.logic_gate;operation=and;labelPerimeter=1;" value="" vertex="1">
-          <mxGeometry height="60" width="60" x="1580" y="465" as="geometry" />
+          <mxGeometry height="60" width="60" x="1620" y="465" as="geometry" />
         </mxCell>
         <mxCell id="ut-e1" edge="1" parent="1" source="co-iw" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fillColor=#1ba1e2;strokeColor=#006EAF;entryX=0;entryY=0.25;entryDx=0;entryDy=0;entryPerimeter=0;" target="ut-and">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ut-inv" parent="1" style="verticalLabelPosition=bottom;shadow=0;dashed=0;align=center;html=1;verticalAlign=top;shape=mxgraph.electrical.logic_gates.inverter_2;" value="" vertex="1">
-          <mxGeometry height="26" width="36" x="1505" y="527" as="geometry" />
+          <mxGeometry height="26" width="36" x="1560" y="527" as="geometry" />
         </mxCell>
         <mxCell id="ut-e2" edge="1" parent="1" source="co-ia" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" target="ut-inv">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="ut-l2b" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="io_address[2]" vertex="1">
-          <mxGeometry height="25" width="80" x="1440" y="545" as="geometry" />
+          <mxGeometry height="25" width="80" x="1470" y="514" as="geometry" />
         </mxCell>
         <mxCell id="ut-e3" edge="1" parent="1" source="ut-inv" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fillColor=#1ba1e2;strokeColor=#006EAF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.75;entryDx=0;entryDy=0;entryPerimeter=0;" target="ut-and">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="1560" y="540" />
-              <mxPoint x="1560" y="510" />
+              <mxPoint x="1600" y="540" />
+              <mxPoint x="1600" y="510" />
             </Array>
           </mxGeometry>
         </mxCell>
@@ -3155,9 +3158,6 @@
         </mxCell>
         <mxCell id="rx-ld" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="rx_data[7:0]" vertex="1">
           <mxGeometry height="25" width="85" x="395" y="674" as="geometry" />
-        </mxCell>
-        <mxCell id="fp-box" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;dashed=1;" value="" vertex="1">
-          <mxGeometry height="960" width="2230" x="0" y="20" as="geometry" />
         </mxCell>
         <mxCell id="fp-t" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;rounded=0;fontStyle=1;" value="fpga_top: the Nexys A7 board. clk = clk_100mhz (pin)" vertex="1">
           <mxGeometry height="30" width="520" x="15" y="945" as="geometry" />
