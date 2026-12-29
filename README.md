@@ -1,12 +1,103 @@
 # Pipelined RV32I CPU
 
-A 32-bit RISC-V processor designed from scratch in SystemVerilog. It runs C programs on a real FPGA
-board, a Nexys A7 with an Artix-7 chip, at **150 MHz**.
+A 5-stage, in-order RV32I core in SystemVerilog, built around synchronous block RAM. It runs bare-metal C
+programs on a Nexys A7-100T (Artix-7), with a UART for output and a loader that receives new programs over
+USB.
 
-It implements RV32I, the base instruction set of 32-bit RISC-V: arithmetic, loads and stores, branches
-and jumps. That is enough to run ordinary C code compiled with GCC. This is what it
-prints over USB when it runs [`maze.c`](tests/fpga/maze.c), which looks for the shortest way out of a
-maze:
+- **150 MHz**, timing closed on an Artix-7 speed grade -1
+- **1.09 CoreMark/MHz** with `-O2` (1.13 with `-O3 -funroll-loops`), so about 164 CoreMark at 150 MHz
+- **1,560 LUTs, 736 flip-flops, 48 BRAMs**, including the UART and the loader
+- 64-entry branch predictor, full forwarding, one-cycle load-use penalty
+- 128 KiB of instruction memory and 64 KiB of data memory
+- Every retired instruction checked against Spike, on 69 test programs and 1,000 random ones. All 39
+  RV32I architecture tests pass
+
+There are no CSRs, interrupts or traps: `ECALL`, `EBREAK` and `FENCE` are NOPs. Memory accesses must be
+aligned.
+
+## Microarchitecture
+
+[![Datapath](docs/microarchitecture/rv32i_core.png)](docs/microarchitecture/rv32i_core.png)
+
+Click the diagram for full size. The source is [`uarch.drawio`](docs/microarchitecture/uarch.drawio), and
+every module has a [description](docs/microarchitecture/module_descriptions) with its ports, behavior and
+the reasons behind it.
+
+| Stage | What happens |
+|---|---|
+| **IF** | The PC addresses IMEM and the branch predictor. The next PC is the predicted target or PC + 4 |
+| **ID** | Decode, register read, immediate generation, ALU operand selection. The hazard unit compares registers and computes the forwarding selects for EX |
+| **EX** | Forwarding, ALU, branch resolution. A misprediction redirects the PC and flushes IF/ID and ID/EX. The address and store data go to DMEM |
+| **MEM** | DMEM's data arrives, is aligned and extended. Loads and stores with address bit 31 = 0 go to the UART instead. The writeback mux is here |
+| **WB** | The register file is written |
+
+**Memories.** Block RAM reads are synchronous, so IMEM's output register is part of IF/ID and DMEM's is part
+of EX/MEM. The register file and the predictor need combinational reads, so they are LUT RAM.
+
+**Data hazards.** Results are forwarded from EX/MEM and MEM/WB to EX. The selects are computed in ID and
+registered, which keeps the register comparison out of the EX path. A load followed directly by its use
+stalls for one cycle: the dependent instruction waits in EX, and the stall signal comes from a flip-flop.
+
+**Control hazards.** The predictor is a direct-mapped BTB with a 2-bit state per entry, covering conditional
+branches and JAL. Branches resolve in EX. It raised CoreMark/MHz from 0.93 to 1.09.
+
+| | Penalty |
+|---|---|
+| Correct prediction | 0 cycles |
+| Misprediction | 2 cycles |
+| JALR (not predicted) | 2 cycles |
+| Load-use | 1 cycle |
+
+### Timing
+
+| Version | Fmax (average of 3 builds) | CoreMark/MHz | CoreMark at Fmax |
+|---|---|---|---|
+| Baseline with the branch predictor | 117 MHz | 1.088 | 127 |
+| JAL through the BTB, flush clears a valid bit instead of resetting IMEM, operand selection moved to ID | 128 MHz | 1.090 | 139 |
+| **Registered load-use stall (this design)** | **152 MHz** | **1.090** | **165** |
+| Registered redirect, 3-cycle misprediction penalty (rejected) | 155 MHz | 1.013 | 157 |
+
+The rejected version gains 2% in clock speed and loses 7% per cycle. The 150 MHz build uses an MMCM and
+meets setup (+0.007 ns), hold (+0.027 ns) and pulse width on all 3,997 endpoints.
+
+More in [`fmax.md`](docs/results/fmax.md) (every build, the critical paths, what didn't work) and
+[`coremark.md`](docs/results/coremark.md) (method, cycle breakdown, predictor sizing).
+
+## Verification
+
+| Method | What it covers | Result |
+|---|---|---|
+| Unit testbenches | Every module, self-checking, written from its description | 21 of 21 pass |
+| Assertions (SVA) | 18 pipeline properties, bound to the core and checked in every cycle of the full-core tests | No violations |
+| Trace comparison with [Spike](https://github.com/riscv-software-src/riscv-isa-sim) | PC, register write, load address and store of every instruction, on directed hazard tests, riscv-tests and C programs | 69 of 69 match |
+| Constrained-random programs | Weighted toward dependencies, load-use, short jumps and wrong-path side effects, compared with Spike | 1,000 of 1,000 match |
+| [RISC-V architecture tests](https://github.com/riscv/riscv-arch-test) | The RV32I suite, compared with Spike | 39 of 39 match |
+| On the board | CoreMark with 2,000 iterations | All CRCs correct |
+
+Two riscv-tests are excluded because they need features the core leaves out: `fence_i` (self-modifying code)
+and `ma_data` (misaligned accesses).
+
+## Running it
+
+**Simulation** needs Verilator, `riscv64-unknown-elf-gcc` and Python 3, plus Spike for the comparisons.
+
+```bash
+make lint                  # Verilator, -Wall
+make -j8 test              # all testbenches
+make spike                 # compare every program with Spike
+make random COUNT=1000     # compare random programs with Spike
+make coremark              # CoreMark/MHz and a cycle breakdown
+```
+
+**On a Nexys A7-100T**, with Vivado on the PATH and `pyserial` installed:
+
+```bash
+make bitstream-150                             # build the 150 MHz version, about 15 minutes
+make program BIT=build/fpga_150/cpu_150.bit
+make load PROGRAM=fpga_maze                    # SW0 up, load, SW0 down to run
+```
+
+The UART runs at 115200 baud. `fpga_maze` finds the shortest path through a maze and prints it:
 
 ```text
 Shortest way: 52 steps, 131 cells explored
@@ -23,97 +114,6 @@ Shortest way: 52 steps, 131 cells explored
 ###############################
 ```
 
-## How it works
+To run your own program, save it as `tests/fpga/<name>.c` and load `fpga_<name>`.
 
-![The five pipeline stages](docs/microarchitecture/overview.svg)
-
-The CPU works like an assembly line. Every instruction passes through five stages, and up to five
-instructions are being worked on at once, so in the best case one finishes every clock cycle. Most of the
-design is about staying close to that best case:
-
-- **Forwarding.** An instruction often needs a result that isn't in the registers yet. It gets the result
-  straight from a later stage instead of waiting. Only one case still costs a cycle: using a value right
-  after loading it from memory.
-- **Branch prediction.** The CPU learns where the last 64 branches and jumps went and guesses the next
-  instruction before it knows the answer. A right guess is free, a wrong one costs two cycles.
-  Function returns aren't predicted yet and always cost two. The predictor made the CPU 17% faster at the
-  same clock speed.
-- **A program loader.** Programs are sent over the USB cable and checked for errors, which takes seconds.
-  Without it, every new program would mean rebuilding the FPGA design, which takes minutes.
-
-The [full datapath](docs/microarchitecture/rv32i_core.png) shows every signal, and each module has a
-[short description](docs/microarchitecture/module_descriptions) of what it does and why.
-
-## Making it fast
-
-A CPU's speed is the clock speed times the work it does per cycle. The clock can only be as fast as the
-slowest path between two flip-flops, so raising it means finding that path, shortening it, and then
-finding the next one. The work per cycle is measured with CoreMark, a standard benchmark for small
-processors.
-
-| Step | Clock limit | CoreMark per MHz | CoreMark |
-|---|---|---|---|
-| Start, with the branch predictor | 117 MHz | 1.09 | 127 |
-| Shortened the paths for jumps and wrong guesses | 128 MHz | 1.09 | 139 |
-| **Moved the load stall behind a flip-flop (final design)** | **152 MHz** | **1.09** | **165** |
-| Tried deciding branches one stage later | 155 MHz | 1.01 | 157 |
-
-The last step is why both numbers matter: the clock got slightly faster, but wrong guesses cost one more
-cycle and the CPU got slower overall. That version was rejected.
-
-The clock limits are averages of three builds each. The final design was then built for a real 150 MHz
-clock and **meets timing**: Vivado, the FPGA tool, confirms that every path is fast enough, even on the
-slowest chip in the worst conditions. It uses 1,560 LUTs and 736 flip-flops, about 2% of the FPGA's logic.
-
-The next big improvement would be a multiply instruction. Multiplications run in software now, and their
-unpredictable branches cause 90% of the wrong branch guesses in CoreMark.
-
-All the measurements, including what didn't work, are in [fmax.md](docs/results/fmax.md) and
-[coremark.md](docs/results/coremark.md).
-
-## How it was tested
-
-A CPU can look fine and still be wrong in one rare combination of instructions, so it was checked in
-several independent ways:
-
-- **Every module has its own testbench** that checks the results by itself. There are 21, including one
-  for the whole CPU with assertions that watch the pipeline in every cycle.
-- **Comparison with Spike**, the RISC-V reference simulator. Both run the same program, and every single
-  instruction must do the same thing: 69 test programs and 1,000 randomly generated ones, no differences.
-- **The official RISC-V architecture tests** for RV32I: all 39 pass.
-- **On the board**, CoreMark checks its own results with checksums, and they are correct.
-
-## Try it
-
-To simulate it, you need Verilator, `riscv64-unknown-elf-gcc` and Python 3:
-
-```bash
-make test        # run all the tests
-make coremark    # run the benchmark
-```
-
-To run it on a Nexys A7-100T, you also need Vivado and `pyserial`:
-
-```bash
-make bitstream-150                             # build the FPGA design, about 15 minutes
-make program BIT=build/fpga_150/cpu_150.bit    # put it on the board
-```
-
-Then flip switch SW0 up, send a program, and flip it down to start:
-
-```bash
-make load PROGRAM=fpga_maze
-```
-
-The output arrives on the board's USB serial port at 115200 baud. Your own program works the same way: save
-it as `tests/fpga/name.c` and load `fpga_name`. The [Makefile](Makefile) lists all the other commands.
-
-## Where things are
-
-- [`rtl/`](rtl): the CPU, with one folder per pipeline stage
-- [`tb/`](tb): the testbenches
-- [`tests/`](tests): the programs that run on the CPU
-- [`docs/`](docs): the design and the results
-- [`fpga/`](fpga) and [`scripts/`](scripts): the FPGA build, the program loader and the test tools
-
-`tests/riscv-tests` and `tests/coremark` were written by others. Their licenses are in those folders.
+`tests/riscv-tests` and `tests/coremark` are third-party code under their own licenses.
