@@ -1,17 +1,17 @@
 # Going faster: three versions
 
-How far the clock can go without making the core much bigger. Three versions are kept, each on its
-own branch, and each one contains the version before it.
+How far the clock can go without making the core much bigger. There are three versions, and
+each one contains the version before it. Version 2 is the one in this repository.
 
 What counts is CoreMark/MHz × MHz, the work done per second. A higher clock is worth nothing if the
 core loses as many cycles as it gains.
 
-| Version | Branch | Fmax of the three builds | Average | LUTs | FFs | CoreMark/MHz | CoreMark at that Fmax |
+| Version | Commit | Fmax of the three builds | Average | LUTs | FFs | CoreMark/MHz | CoreMark at that Fmax |
 |---|---|---|---|---|---|---|---|
-| Branch Predictor (start) | `branch-predictor` | 122, 115, 114 MHz | 117 MHz | 1,632 | 800 | 1.088 | 127 |
-| 1. Shorter paths | `fmax-short-paths` | 123, 126, 134 MHz | 128 MHz | 1,418 | 695 | 1.090 | 139 |
-| **2. Stall from a flip-flop** | `fmax-stall-in-ex` | 153, 149, 153 MHz | **152 MHz** | 1,514 | 734 | **1.090** | **165** |
-| 3. Late redirect | `fmax-late-redirect` | 159, 155, 152 MHz | 155 MHz | 1,528 | 760 | 1.013 | 157 |
+| Branch Predictor (start) | 22e9970 | 122, 115, 114 MHz | 117 MHz | 1,632 | 800 | 1.088 | 127 |
+| 1. Shorter paths | 231310e | 123, 126, 134 MHz | 128 MHz | 1,418 | 695 | 1.090 | 139 |
+| **2. Stall from a flip-flop** | e40d67f | 153, 149, 153 MHz | **152 MHz** | 1,514 | 734 | **1.090** | **165** |
+| 3. Late redirect | not kept | 159, 155, 152 MHz | 155 MHz | 1,528 | 760 | 1.013 | 157 |
 
 **Version 2 is the best one.** Version 3 has a slightly higher clock, but the difference is hardly
 more than luck, and the cycle it adds to every wrong guess costs 7%. It can only win on programs
@@ -32,9 +32,43 @@ version 2 gets worse (148 MHz on average), because Vivado has too many paths to 
 place_design directives (ExtraTimingOpt, Explore, ExtraNetDelay_high). The three builds of version 1
 are 11 MHz apart, so small differences mean nothing.
 
-Vivado's numbers are for the slowest chip in the worst conditions. None of them ran on the board at
-this speed. The board runs at 100 MHz. Going faster there needs a clock generator (MMCM) and a new
-`CLKS_PER_BIT`.
+Vivado's numbers are for the slowest chip in the worst conditions. These builds compare the versions,
+none of them met its target. The build that runs at 150 MHz is in the next section.
+
+## Closing timing at 150 MHz
+
+An Fmax is a calculation. Closing timing means one real build meets every requirement of its real clock.
+`make bitstream-150` builds that one: `board_top`, where the FPGA's clock generator turns the board's
+100 MHz into 150 MHz.
+
+| Check | Worst slack | Failing endpoints |
+|---|---|---|
+| Setup | +0.007 ns | 0 of 3,997 |
+| Hold | +0.027 ns | 0 of 3,997 |
+| Pulse width | +2.083 ns | 0 |
+
+1,560 LUTs, 736 flip-flops, 48 BRAMs. The result is the same with another program in the memories.
+
+150 MHz is close to the limit, so the placement decides. Vivado stops improving a path once it meets the
+target, so these builds ask for a faster clock until the design is placed and get the real one back
+before routing. 16 builds with different settings, setup slack in ns:
+
+| Placement | No push | 0.1 ns | 0.2 ns | 0.3 ns | 0.4 ns |
+|---|---|---|---|---|---|
+| Explore | -0.197 | | | -0.040 | **+0.007** |
+| ExtraTimingOpt | -0.076 | -0.174 | -0.191 | -0.073 | -0.097 |
+| ExtraNetDelay_high | -0.228 | | **+0.002** | | |
+| ExtraNetDelay_low | | | **+0.003** | | |
+| ExtraPostPlacementOpt | -0.292 | | -0.152 | | |
+| AltSpreadLogic_high | | | -0.239 | | |
+
+The other two continued from the -0.040 build with a new routing and got worse (-0.402 and -0.334).
+At 140 MHz both builds closed, without a push.
+
+On the board, CoreMark ran 2,000 iterations with the right CRCs at 150, 175 and 200 MHz, in 12.2, 10.5
+and 9.2 seconds. Those bitstreams were earlier builds that missed timing (at 150 MHz by 0.076 ns). They
+worked because Vivado calculates with the slowest chip in the worst conditions, but only a build that
+closes is guaranteed to work on every chip.
 
 ## What was slow
 

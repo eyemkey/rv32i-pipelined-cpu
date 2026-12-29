@@ -41,5 +41,4 @@ Fmax is 1000 / (target - worst slack). Each version was built with three place_d
 The branch decision. It ends at IMEM's enable pin, because a taken branch turns the instruction that is
 being fetched into a NOP.
 
-The board still runs at 100 MHz. Going faster needs a clock generator on the chip, and the UART's
-`CLKS_PER_BIT` must change with the clock.
+At this point the board ran at 100 MHz. The faster clock came later, see `board_top.txt`.
