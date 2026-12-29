@@ -3,3 +3,11 @@
 build/
 obj_dir/
 *.vcd
+
+# Vivado, draw.io and vim leave these behind
+.Xil/
+vivado*.jou
+vivado*.log
+vivado_pid*.str
+*.dtmp
+*.swp
