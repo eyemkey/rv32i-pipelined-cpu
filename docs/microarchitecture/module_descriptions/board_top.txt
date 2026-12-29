@@ -1,0 +1,32 @@
+input clk_100mhz
+input cpu_resetn
+input load_switch
+input uart_rx
+output uart_tx
+output led
+output led_load_mode
+output led_load_error
+
+Parameters: MHZ, MULT and DIVIDE, 150, 9.0 and 6.0 by default. IMEM_INIT_FILE and DMEM_INIT_FILE (see core.txt)
+
+fpga_top with a faster clock. The pins are the same, so it uses the same fpga/nexys_a7.xdc
+The board has a 100 MHz clock. fpga_top alone runs at that speed, board_top runs it at MHZ
+
+The clock
+An MMCM, the FPGA's clock generator, makes the new clock: 100 MHz * MULT / DIVIDE
+- 100 * MULT must be between 600 and 1200 MHz, the range the MMCM can run at
+- MHZ must be equal to 100 * MULT / DIVIDE. It is only used to count, it doesn't set the clock
+- A BUFG puts the new clock on the clock network, so it reaches every flip-flop at nearly the same time
+This is the only module that uses vendor primitives, because a clock generator can't be inferred
+
+What changes with the clock
+The UART and the debouncer count clock cycles, so they need larger numbers
+- CLKS_PER_BIT = MHZ * 1_000_000 / 115200, 1302 at 150 MHz
+- DEBOUNCE_CLKS = MHZ * 10_000, which stays 10 ms
+
+Reset
+The MMCM needs some time until its clock is stable. Until then locked is 0
+fpga_top's cpu_resetn = cpu_resetn & locked, so everything stays in reset until the clock is good
+
+Timing
+150 MHz is close to the limit of this design, so not every placement meets timing. fpga/build_150.tcl has the settings that do, see docs/results/fmax.md
