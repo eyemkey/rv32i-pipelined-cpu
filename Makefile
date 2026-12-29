@@ -7,6 +7,8 @@
 # make arch-test ARCH_TEST=folder    the same for the official architecture tests, see below
 # make load PROGRAM=fpga_hello    send a program to the board over USB, no new bitstream (SW0 up first)
 # make bitstream       build build/fpga/hello.bit for the Nexys A7 (needs Vivado on the PATH)
+# make bitstream-150   the same at 150 MHz: build/fpga_150/cpu_150.bit (about 15 minutes)
+# make program BIT=build/fpga/hello.bit    put a bitstream on the board (gone when it loses power)
 # make coremark        run CoreMark on the simulated core and print CoreMark/MHz
 # make random          the same for new random programs (COUNT=1000 FIRST=1 sets how many and which)
 
@@ -18,6 +20,8 @@ TBS     := $(filter-out $(TB_PKGS),$(sort $(wildcard tb/*/tb_*.sv)))
 TESTS   := $(patsubst tb_%,%,$(basename $(notdir $(TBS))))
 INCS    := $(addprefix -I,$(sort $(dir $(RTL))))
 TB_SRC  := $(wildcard tb/*/*.sv)
+# Models of the two Xilinx parts in board_top. Vivado has the real ones
+XILINX_MODELS := tb/fpga/MMCME2_BASE.sv tb/fpga/BUFG.sv
 
 # Programs that run on the core: hazard programs, the official RV32I tests, and C programs.
 # Two official tests need features this core leaves out: fence_i writes its own instructions (IMEM is
@@ -30,13 +34,14 @@ CC       := riscv64-unknown-elf-gcc
 CFLAGS   := -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -nostartfiles -static -Wl,-n \
             -T tests/common/link.ld
 
-.PHONY: lint test programs spike random arch-test bitstream load coremark FORCE
+.PHONY: lint test programs spike random arch-test bitstream bitstream-150 program load coremark FORCE
 .SECONDARY:
 
 lint:
 	@fail=0; for f in $(RTL); do \
 	    m=$$(basename $$f .sv); top=$$m; extra=; \
 	    if [ $$m = pc ]; then top=lint_pc; extra=tb/if/lint_pc.sv; fi; \
+	    if [ $$m = board_top ]; then extra="--timing $(XILINX_MODELS)"; fi; \
 	    if verilator --lint-only -Wall --quiet-stats $(INCS) --top-module $$top $(PKGS) $$f $$extra; \
 	    then echo "lint ok: $$m"; else echo "LINT FAILED: $$m"; fail=1; fi; \
 	done; test $$fail -eq 0
@@ -44,7 +49,7 @@ lint:
 # Only the RTL is linted with -Wall. Testbench warnings go to build/<module>/build.log.
 $(BUILD)/%/sim: $(RTL) $(PKGS) $(TB_SRC)
 	@mkdir -p $(@D)
-	@verilator --binary --timing --assert --trace -Wno-fatal $(INCS) -Itb/core --top-module tb_$* \
+	@verilator --binary --timing --assert --trace -Wno-fatal $(INCS) -Itb/core -Itb/fpga --top-module tb_$* \
 	    --Mdir $(@D) -o sim $(PKGS) $(TB_PKGS) $(filter %/tb_$*.sv,$(TBS)) \
 	    > $(@D)/build.log 2>&1 || { cat $(@D)/build.log; exit 1; }
 
@@ -77,7 +82,7 @@ $(BUILD)/programs/fpga_%/program.elf: tests/fpga/%.c tests/fpga/uart.h $(wildcar
 	@$(CC) $(CFLAGS) -O2 -ffreestanding -Wall -Wextra $(C_FILES) $< -lgcc -o $@
 	@python3 scripts/elf2mem.py $@ $(@D)
 
-test-fpga_top wave-fpga_top test: $(FPGA_PROGRAMS)
+test-fpga_top wave-fpga_top test-board_top wave-board_top test: $(FPGA_PROGRAMS)
 
 # What load_program.py sends, saved to a file. tb_fpga_load plays it into the uart_rx pin
 FPGA_PACKETS := $(FPGA_PROGRAMS:%/program.elf=%/packet.mem)
@@ -96,6 +101,16 @@ bitstream: $(BUILD)/programs/fpga_hello/program.elf
 	@cp $(BUILD)/programs/fpga_hello/*.mem $(BUILD)/fpga/
 	@cd $(BUILD)/fpga && vivado -mode batch -source ../../fpga/build.tcl > build.log || { tail -20 build.log; exit 1; }
 	@grep '^RESULT' $(BUILD)/fpga/build.log
+
+bitstream-150: $(BUILD)/programs/fpga_hello/program.elf
+	@mkdir -p $(BUILD)/fpga_150
+	@cp $(BUILD)/programs/fpga_hello/*.mem $(BUILD)/fpga_150/
+	@cd $(BUILD)/fpga_150 && vivado -mode batch -source ../../fpga/build_150.tcl > build.log || { tail -20 build.log; exit 1; }
+	@grep '^RESULT' $(BUILD)/fpga_150/build.log
+
+BIT := $(BUILD)/fpga/hello.bit
+program:
+	@vivado -mode batch -nojournal -nolog -source fpga/program.tcl -tclargs $(BIT) | grep -E '^PROGRAMMED|^ERROR'
 
 programs: $(PROGRAMS:%=$(BUILD)/programs/%/program.elf)
 	@printf '%s\n' $(PROGRAMS) > $(BUILD)/programs/list.txt
